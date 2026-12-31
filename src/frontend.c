@@ -722,9 +722,15 @@ static const MenuKeys menu_keys = {keys_name, keys_default};
 
 /* The picture of the game: with the CRT look, or stretched by crt.c with a sharp bilinear filter (without Integer scaling, the window is rarely a whole multiple of 256x240,
  * and the window's own stretch gives pixels that are 4 or 5 wide at random: lines), or by the window itself when it is a whole multiple. The picture of the game, plain or with the CRT look (drawn by the processor at the size of the window, with the proportions kept). */
-static int view3d_on; /* key V: the 3D view (view3d.c), display only */
+static int view3d_on;                          /* key V: the 3D view (view3d.c), display only */
+static uint32_t unworded[SCREEN_W * SCREEN_H]; /* the finished picture without the words of the blows, for the 3D view */
 
 /* The 3D view, at the size of the window but no larger than 960 pixels wide (software rendering). */
+static void front_effects(Game *g, uint32_t *picture) { /* what stands in front of the characters */
+    vines_draw(g, picture);
+    cascades_draw(g, picture);
+}
+
 static void present_view3d(Game *g) {
     static uint32_t *buf;
     static int bw, bh;
@@ -741,7 +747,7 @@ static void present_view3d(Game *g) {
         bh = h;
     }
     if (buf) {
-        view3d_render(g, NES_PALETTE, buf, w, h);
+        view3d_render(g, NES_PALETTE, unworded, screen, front_effects, buf, w, h);
         platform_present_hd(buf, w, h);
     }
 }
@@ -828,9 +834,11 @@ static void run_game_frame(Game *g, int audio) {
     double t_c = now_ms();
     render(g);
     smoke_draw(g, screen);
-    vines_draw(g, screen);
-    cascades_draw(g, screen);
+    if (!view3d_on) { /* the 3D view draws them itself, in front of the characters */
+        front_effects(g, screen);
+    }
     lighting_game_apply(g, screen, 0);
+    memcpy(unworded, screen, sizeof unworded);
     comic_draw(g, screen);
     double t_d = now_ms();
     if (opt_get(OPT_SHOW_FPS)) {

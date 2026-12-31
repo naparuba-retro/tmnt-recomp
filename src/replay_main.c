@@ -30,6 +30,8 @@
 #include "hitbox_view.h"
 #include "large_view.h"
 #include "view3d.h"
+#include "lighting_game.h"
+#include "cascades.h"
 #include "player/scroll.h"
 #include "fixes.h"
 #include "enemy.h"
@@ -336,11 +338,22 @@ static FILE *create_output(const char *dir, const char *name_fmt, unsigned frame
 }
 
 /* tests only: the 3D view of the picture, 768x720, raw 0xRRGGBB words, into <dir>/v<frame>.raw. */
-static void write_view3d(Game *g, const char *dir) {
-    static uint32_t out[768 * 720];
+static void front_effects(Game *g, uint32_t *picture) {
+    cascades_draw(g, picture);
+}
+
+static void write_view3d(Game *g, const char *dir, const uint8_t *picture) {
+    static uint32_t out[768 * 720], shown[256 * 240];
+    for (int i = 0; i < 256 * 240; i++) {
+        shown[i] = NES_PALETTE[picture[i] & 63];
+    }
+    if (getenv("TMNT_VIEW3D_FX")) { /* the effects that need no earlier frame */
+        opt_set(OPT_ATMOSPHERE, 1);
+        lighting_game_apply(g, shown, 1);
+    }
     char name[512];
     snprintf(name, sizeof name, "%s/v%05u.raw", dir, g->frame);
-    view3d_render(g, NES_PALETTE, out, 768, 720);
+    view3d_render(g, NES_PALETTE, shown, NULL, getenv("TMNT_VIEW3D_FX") ? front_effects : NULL, out, 768, 720);
     FILE *f = fopen(name, "wb");
     if (f) {
         fwrite(out, sizeof out, 1, f);
@@ -425,7 +438,7 @@ static void dump_outputs(Replay *r) {
         }
         ppu_render(g, r->picture);
         if (getenv("TMNT_VIEW3D")) {
-            write_view3d(g, dir);
+            write_view3d(g, dir, r->picture);
         }
         FILE *f = create_output(dir, "%s/p%05u.pix", g->frame);
         if (f) {
@@ -1391,6 +1404,9 @@ int main(int argc, char **argv) {
                 ppu_render(g, large);
                 large_view_set_enabled(0);
                 large_view_prepare(g);
+                if (getenv("TMNT_VIEW3D")) {
+                    write_view3d(g, r->dir ? r->dir : ".", plain);
+                }
                 if (sc) {
                     fprintf(sc, "%u %d %d %d %d %d\n", g->frame, g->ram[CameraXHi] << 8 | g->ram[CameraXLo], g->ram[CameraYHi] << 8 | g->ram[CameraYLo],
                             g->ppu.t, g->ppu.x, g->ppu.mirror_v);

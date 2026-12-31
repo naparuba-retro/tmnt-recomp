@@ -28,7 +28,10 @@ Pas vérifié : la souris dans la fenêtre du jeu, la nage, la corde, la camionn
 
 - **Rues** : classe `$0C` = eau, abaissée ; classe `4` = mur, surélevé, sauf un bloc entièrement bleu (eau du niveau 2) ou entièrement noir (ombre).
 - **Intérieurs** : mur du fond en retrait et assombri, blocs de classe `4` avancés, personnages à mi-profondeur. La caméra est placée à gauche (le proche est d'où l'on vient, le lointain vers la droite) et suit un peu le joueur.
-- **Personnages** : toujours par-dessus le décor, comme en 2D.
+- **Personnages** : dans les rues, un bâtiment qui commence au sud de leurs pieds les cache ; ce qui est derrière eux ne les coupe jamais. Dans les intérieurs, ils restent par-dessus le décor.
+- **Premier plan** : les cascades et les lianes sont dessinées devant les personnages.
+- **Ambiance** : le relief prend les couleurs de l'image 2D finie (éclairage, fumée) ; les onomatopées ont leur propre calque.
+- **Vue élargie (L)** : la 3D prend toute la largeur de l'image.
 - **Souris** : glisser sur l'image change l'angle (rues et intérieurs séparément). Le réglage n'est pas enregistré.
 
 ## Défauts connus
@@ -37,7 +40,7 @@ Pas vérifié : la souris dans la fenêtre du jeu, la nage, la corde, la camionn
 |---|---|---|
 | Tous les blocs ont la même hauteur | seule la carte de collision est lue | 2 |
 | Les échelles restent au mur du fond, un peu décalées du personnage | elles ne sont pas solides | 3 |
-| 8 pixels rognés de chaque côté | le jeu les masque en 2D | 5 |
+| Voir au-delà de l'écran NES | la vue élargie (L) s'arrête aux 256 pixels | 5 |
 
 ## Phases
 

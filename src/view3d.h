@@ -20,7 +20,11 @@ extern const uint32_t NES_PALETTE[64]; /* the colour of the 64 NES indices */
 /* The mouse dragged by (dx, dy) pixels over the view turns the camera (the streets and the rooms have each their own). */
 void view3d_drag(int dx, int dy);
 
-/* Draws the game's current picture into out (w x h, 0xRRGGBB). `palette` gives the colour of the 64 NES indices. */
-void view3d_render(Game *g, const uint32_t *palette, uint32_t *out, int w, int h);
+typedef void (*ViewFront)(Game *g, uint32_t *picture);
+
+/* Draws the game's current picture into out (w x h, 0xRRGGBB). `palette` gives the colour of the 64 NES indices. `shown` is the finished 2D picture
+ * (256x240, with the atmosphere), whose colours the relief takes, or NULL for the plain colours; `words` is the same with the words of the blows on it, or
+ * NULL. `front` draws the effects that stand in front of the characters (they must not be in `shown`), or NULL. With the large view (key L) the view is as wide as the whole picture. */
+void view3d_render(Game *g, const uint32_t *palette, const uint32_t *shown, const uint32_t *words, ViewFront front, uint32_t *out, int w, int h);
 
 #endif

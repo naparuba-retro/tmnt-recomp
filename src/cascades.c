@@ -17,9 +17,9 @@ typedef struct {
 /* The first sewer (level 1, area 0, a map of 1024 pixels): the room of the mid boss (the camera between 508 and 764) has two waterfalls. They start at the bottom of the
  * ceiling (the last row of its bricks is the row 19 of the picture) and fall to the floor of the gallery. */
 static const Cascade cascades[] = {
-    {0, 0, 610, 20, 16, 156}, {0, 0, 700, 20, 8, 156},
-    {0, 1, 544, 20, 16, 156},                           /* the second sewer (area 1): the room of the fight against Bebop, the camera locked at 508 */
-    {0, 1, 616, 20, 8, 156},  {0, 3, 400, 20, 16, 156}, /* the third sewer (area 3): the room of the boss, the camera locked at 251 */
+    {0, 0, 610, 20, 16, 160}, {0, 0, 700, 20, 8, 160},
+    {0, 1, 544, 20, 16, 160},                           /* the second sewer (area 1): the room of the fight against Bebop, the camera locked at 508 */
+    {0, 1, 616, 20, 8, 160},  {0, 3, 400, 20, 16, 160}, /* the third sewer (area 3): the room of the boss, the camera locked at 251 */
 };
 
 static float clampf(float v, float lo, float hi) {

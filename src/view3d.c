@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "game.h"
+#include "large_view.h"
 #include "player/tiles.h"
 #include "view3d.h"
 
@@ -28,8 +29,9 @@ const uint32_t NES_PALETTE[64] = {
 #define WATER_DEPTH (-5.0f)
 #define CELL 8
 #define CLEAR_LAYER 0xFF
-#define CROP 8        /* the 8 pixels at each side are hidden by the game */
-#define SCROLL_DOWN 4 /* in a level the picture is scrolled 4 lines down: the row r of the picture shows what the collision map has at r - 4 */
+#define CROP 8              /* the 8 pixels at each side are hidden by the game, but not in the large view */
+#define NOTHING 0xFFFFFFFFu /* a texel that is not drawn */
+#define SCROLL_DOWN 4       /* in a level the picture is scrolled 4 lines down: the row r of the picture shows what the collision map has at r - 4 */
 
 typedef struct {
     float x, y, z, u, v;
@@ -42,21 +44,31 @@ typedef struct {
 enum {
     MODE_OPAQUE,
     MODE_SPRITE,
-    MODE_SHADOW
+    MODE_SHADOW,
+    MODE_TOP,  /* a sprite over everything: no test of the depth */
+    MODE_FRONT /* the effects in front of the characters (F below) */
 };
+
+/* The effects that stand in front of the characters (waterfalls, vines) only change the colours of a picture. What they do to a black one, a grey one and a
+ * ramp gives at each pixel the colour they add, how much of what is behind still shows, and from which line it is read (the falling water shakes). */
+#define GREY 0x808080u
+static struct {
+    uint32_t black[256 * 240], grey[256 * 240], ramp[256 * 240];
+    int8_t shift[256 * 240];
+} F;
 
 /* the owners of the sprites: of the buffer being built, and of the picture (after the OAM DMA) */
 static struct Owners {
     uint8_t group[64];
     uint8_t x[16], y[16];
-} building, shown;
+} building, on_screen;
 static int owners_ready;
 
 static void owners_init(void) {
     if (!owners_ready) {
         owners_ready = 1;
         memset(building.group, VIEW3D_HUD, sizeof building.group); /* unknown: flat */
-        shown = building;
+        on_screen = building;
     }
 }
 
@@ -72,10 +84,13 @@ void view3d_entity_at(int entity, uint8_t x, uint8_t y) {
 
 void view3d_oam_dma(void) {
     owners_init();
-    shown = building;
+    on_screen = building;
 }
 
 static struct {
+    int16_t *block; /* north edge + 1 of the raised block seen at each pixel, 0 for the ground */
+    uint32_t *copy; /* the picture behind the front effects */
+    int block_north, hidden_from;
     uint32_t *out;
     float *depth;
     int w, h, depth_size;
@@ -84,6 +99,8 @@ static struct {
     float focal, centre_x, centre_y;
     int room; /* the last picture was seen from the side */
 } R;
+
+static int crop = CROP; /* 0 with the large view */
 
 static float street_yaw = STREET_YAW, street_pitch = STREET_PITCH, room_yaw = ROOM_YAW, room_pitch = ROOM_PITCH;
 
@@ -160,8 +177,23 @@ static uint32_t shaded(uint32_t c, int shade) { /* shade: 256 = unchanged */
     return rb | g;
 }
 
-/* tex: a picture 256 wide of NES colour indices; the texel stays within the rectangle of the quad */
-static void triangle(const Projected *a, const Projected *b, const Projected *c, const uint8_t *tex, const int rect[4], int shade, int mode) {
+static void front_texel(size_t at, int x, int y, int t) {
+    uint32_t add = F.black[t], grey = F.grey[t];
+    if (add == 0 && grey == GREY) {
+        return;
+    }
+    int from = y + F.shift[t] * R.w / 256;
+    from = from < 0 ? 0 : from >= R.h ? R.h - 1 : from;
+    uint32_t behind = R.copy[(size_t)from * (size_t)R.w + (size_t)x], c = 0;
+    for (int bit = 0; bit < 24; bit += 8) {
+        int a = (int)((add >> bit) & 255), v = a + (int)((behind >> bit) & 255) * ((int)((grey >> bit) & 255) - a) / 128;
+        c |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << bit;
+    }
+    R.out[at] = c;
+}
+
+/* tex: a picture 256 wide of colours; the texel stays within the rectangle of the quad */
+static void triangle(const Projected *a, const Projected *b, const Projected *c, const uint32_t *tex, const int rect[4], int shade, int mode) {
     float area = (b->sx - a->sx) * (c->sy - a->sy) - (b->sy - a->sy) * (c->sx - a->sx);
     if (fabsf(area) < 0.001f) {
         return;
@@ -185,7 +217,7 @@ static void triangle(const Projected *a, const Projected *b, const Projected *c,
             }
             float iz = wa * a->iz + wb * b->iz + wc * c->iz;
             size_t at = (size_t)y * (size_t)R.w + (size_t)x;
-            if (iz <= R.depth[at]) {
+            if (mode < MODE_TOP && iz <= R.depth[at]) {
                 continue;
             }
             float u = (wa * a->uz + wb * b->uz + wc * c->uz) / iz, v = (wa * a->vz + wb * b->vz + wc * c->vz) / iz;
@@ -198,16 +230,26 @@ static void triangle(const Projected *a, const Projected *b, const Projected *c,
             int tu = (int)u, tv = (int)v;
             tu = tu < rect[0] ? rect[0] : tu >= rect[2] ? rect[2] - 1 : tu;
             tv = tv < rect[1] ? rect[1] : tv >= rect[3] ? rect[3] - 1 : tv;
-            if (mode == MODE_SPRITE && tex[tv * 256 + tu] == CLEAR_LAYER) {
+            if (mode == MODE_FRONT) {
+                front_texel(at, x, y, tv * 256 + tu);
                 continue;
             }
+            uint32_t texel = tex[tv * 256 + tu];
+            if (mode != MODE_OPAQUE && texel == NOTHING) {
+                continue;
+            }
+            if (mode == MODE_OPAQUE) {
+                R.block[at] = (int16_t)R.block_north;
+            } else if (mode == MODE_SPRITE && R.block[at] > R.hidden_from) {
+                continue; /* behind a building that stands south of its feet */
+            }
             R.depth[at] = iz;
-            R.out[at] = shaded(R.palette[tex[tv * 256 + tu] & 63], shade);
+            R.out[at] = shaded(texel, shade);
         }
     }
 }
 
-static void quad(const Vertex v[4], const uint8_t *tex, const int rect[4], int shade, int mode) {
+static void quad(const Vertex v[4], const uint32_t *tex, const int rect[4], int shade, int mode) {
     Projected p[4];
     for (int i = 0; i < 4; i++) {
         p[i] = project(&v[i]);
@@ -277,7 +319,7 @@ static void picture_camera(Game *g, int cam[2]) {
 static void build_relief(Game *g, const uint8_t *bg, int rows, Relief *r) {
     int cam[2];
     picture_camera(g, cam);
-    r->cols = edges(r->left, (CELL - g->ppu.x) & (CELL - 1), CROP, 256 - CROP);
+    r->cols = edges(r->left, (CELL - g->ppu.x) & (CELL - 1), crop, 256 - crop);
     r->rows = edges(r->top, (CELL - ((g->ppu.t >> 12) & 7)) & (CELL - 1), 0, rows);
     for (int j = 0; j < r->rows; j++) {
         for (int i = 0; i < r->cols; i++) {
@@ -297,11 +339,12 @@ static float ground_at(const Relief *r, int x, int y) {
     return r->h[j][i];
 }
 
-static void draw_scene(const Relief *r, const uint8_t *bg) {
+static void draw_scene(const Relief *r, const uint32_t *bg) {
     for (int j = 0; j < r->rows; j++) {
         for (int i = 0; i < r->cols; i++) {
             float x0 = (float)r->left[i], x1 = (float)r->left[i + 1], y0 = (float)r->top[j], y1 = (float)r->top[j + 1];
             float z = r->h[j][i];
+            R.block_north = z > 0.0f ? r->top[j] + 1 : 0;
             int rect[4] = {r->left[i], r->top[j], r->left[i + 1], r->top[j + 1]};
             Vertex top[4] = {{x0, y0, z, x0, y0}, {x1, y0, z, x1, y0}, {x1, y1, z, x1, y1}, {x0, y1, z, x0, y1}};
             quad(top, bg, rect, 256, MODE_OPAQUE);
@@ -323,7 +366,7 @@ static void draw_scene(const Relief *r, const uint8_t *bg) {
 }
 
 /* A room seen from the side: the picture is the back wall, the solid blocks come out of it towards the camera. Heights of the picture: z = rows - y. */
-static void draw_room(const Relief *r, const uint8_t *bg, int rows) {
+static void draw_room(const Relief *r, const uint32_t *bg, int rows) {
     for (int j = 0; j < r->rows; j++) {
         for (int i = 0; i < r->cols; i++) {
             float x0 = (float)r->left[i], x1 = (float)r->left[i + 1], y0 = (float)r->top[j], y1 = (float)r->top[j + 1];
@@ -366,7 +409,7 @@ static void shadow(float x, float y, float z, float wide, float deep) {
 static int sprite_box(const uint8_t *plane, int rows, int rect[4]) {
     int b[4] = {256, 240, -1, -1};
     for (int y = 0; y < rows; y++) {
-        for (int x = CROP; x < 256 - CROP; x++) {
+        for (int x = crop; x < 256 - crop; x++) {
             if (plane[y * 256 + x] != CLEAR_LAYER) {
                 b[0] = x < b[0] ? x : b[0];
                 b[1] = y < b[1] ? y : b[1];
@@ -380,6 +423,72 @@ static int sprite_box(const uint8_t *plane, int rows, int rect[4]) {
     rect[2] = b[2] + 1;
     rect[3] = b[3] + 1;
     return b[2] >= 0;
+}
+
+/* The textures of the frame. Their colours are those of the finished 2D picture (with the atmosphere), so that the relief wears it. Where a sprite covers the
+ * background, the background takes the colour of a nearby uncovered pixel of the same NES colour; where a sprite covers another, the hidden one keeps its
+ * plain colour. */
+static struct {
+    uint32_t bg[256 * 240], sprite[16][256 * 240], words[256 * 240];
+    uint8_t covered[256 * 240];
+} T;
+
+static uint32_t uncovered_like(const uint8_t *bg, const uint32_t *shown, int x, int y) {
+    static const int dy[] = {0, -1, 1, -2, 2, -8, 8, -16, 16};
+    for (int k = 0; k < (int)(sizeof dy / sizeof *dy); k++) {
+        int v = y + dy[k];
+        if (v < 0 || v >= 240) {
+            continue;
+        }
+        for (int d = 0; d <= 32; d++) {
+            for (int side = -1; side <= 1; side += 2) {
+                int u = x + side * d;
+                if (u >= 0 && u < 256 && !T.covered[v * 256 + u] && bg[v * 256 + u] == bg[y * 256 + x]) {
+                    return shown[v * 256 + u];
+                }
+            }
+        }
+    }
+    return R.palette[bg[y * 256 + x] & 63];
+}
+
+static void build_textures(const uint8_t *picture, const uint8_t *bg, const uint8_t *planes, const uint32_t *shown, int rows) {
+    memset(T.covered, 0, sizeof T.covered);
+    for (int e = 0; e < VIEW3D_GROUPS; e++) {
+        const uint8_t *plane = planes + (size_t)e * 256 * 240;
+        for (int p = 0; p < 256 * 240; p++) {
+            T.covered[p] |= plane[p] != CLEAR_LAYER;
+        }
+    }
+    for (int y = 0; y < 240; y++) {
+        for (int x = 0; x < 256; x++) {
+            int p = y * 256 + x;
+            T.bg[p] = !T.covered[p] ? shown[p] : uncovered_like(bg, shown, x, y);
+        }
+    }
+    for (int e = 0; e < 16; e++) {
+        const uint8_t *plane = planes + (size_t)e * 256 * 240;
+        for (int p = 0; p < rows * 256; p++) {
+            T.sprite[e][p] = plane[p] == CLEAR_LAYER ? NOTHING : plane[p] == picture[p] ? shown[p] : R.palette[plane[p] & 63];
+        }
+    }
+}
+
+/* The words of the blows (comic.c), alone: half way up in a room, just above the walls in the streets. */
+static void draw_words(const uint32_t *shown, const uint32_t *words, int rows, int room) {
+    int any = 0;
+    for (int p = 0; p < rows * 256; p++) {
+        T.words[p] = words[p] != shown[p] ? words[p] : NOTHING;
+        any |= words[p] != shown[p];
+    }
+    if (!any) {
+        return;
+    }
+    int rect[4] = {crop, 0, 256 - crop, rows};
+    float x0 = (float)crop, x1 = 256.0f - (float)crop, h = (float)rows, at = -ROOM_DEPTH * 0.5f, z = WALL_HEIGHT;
+    Vertex inside[4] = {{x0, at, h, x0, 0}, {x1, at, h, x1, 0}, {x1, at, 0, x1, h}, {x0, at, 0, x0, h}};
+    Vertex above[4] = {{x0, 0, z, x0, 0}, {x1, 0, z, x1, 0}, {x1, h, z, x1, h}, {x0, h, z, x0, h}};
+    quad(room ? inside : above, T.words, rect, 256, MODE_TOP);
 }
 
 /* Sprites: all those of an entity stand on their lowest line. In the streets they face the camera, on the ground where the game has the entity. In a room
@@ -396,10 +505,12 @@ static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int 
             if (!sprite_box(plane, rows, rect)) {
                 continue;
             }
+            /* seen from the side the sprites are over everything; from above a building that starts south of the feet hides them */
+            R.hidden_from = room ? INT16_MAX : rect[3] - 4;
             float x0 = (float)rect[0], x1 = (float)rect[2], foot = (float)rect[3], tall = (float)(rect[3] - rect[1]), mid = (x0 + x1) * 0.5f;
             float wide = fminf((x1 - x0) * 0.5f, 16.0f), half = (x1 - x0) * 0.5f;
             float at = -ROOM_DEPTH * 0.5f, low = (float)rows - foot;
-            float ground = room ? 0.0f : ground_at(r, shown.x[e], shown.y[e] + SCROLL_DOWN);
+            float ground = room ? 0.0f : ground_at(r, on_screen.x[e], on_screen.y[e] + SCROLL_DOWN);
             if (pass == 0 && !room) {
                 shadow(mid, foot, ground + 0.3f, wide, wide * 0.4f);
             } else if (pass == 0) {
@@ -413,7 +524,7 @@ static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int 
             } else if (room) {
                 Vertex cut[4] = {
                     {x0, at, low + tall, x0, (float)rect[1]}, {x1, at, low + tall, x1, (float)rect[1]}, {x1, at, low, x1, foot}, {x0, at, low, x0, foot}};
-                quad(cut, plane, rect, 256, MODE_SPRITE);
+                quad(cut, T.sprite[e], rect, 256, MODE_SPRITE);
             } else {
                 Vertex q[4]; /* up and across in the plane of the screen: the sprite keeps its proportions */
                 for (int i = 0; i < 4; i++) {
@@ -424,25 +535,69 @@ static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int 
                     q[i].u = i == 1 || i == 2 ? x1 : x0;
                     q[i].v = i < 2 ? (float)rect[1] : foot;
                 }
-                quad(q, plane, rect, 256, MODE_SPRITE);
+                quad(q, T.sprite[e], rect, 256, MODE_SPRITE);
             }
         }
     }
 }
 
-void view3d_render(Game *g, const uint32_t *palette, uint32_t *out, int w, int h) {
+static int probe_front(Game *g, ViewFront front, int rows) {
+    for (int p = 0; p < 256 * 240; p++) {
+        F.black[p] = 0;
+        F.grey[p] = GREY;
+        F.ramp[p] = (uint32_t)(32 + (p / 256) % 64);
+    }
+    front(g, F.black);
+    front(g, F.grey);
+    front(g, F.ramp);
+    int any = 0;
+    for (int p = 0; p < rows * 256; p++) {
+        F.shift[p] = 0;
+        if (F.black[p] == 0 && F.grey[p] == GREY) {
+            continue;
+        }
+        any = 1;
+        float gain = (float)((int)(F.grey[p] & 255) - (int)(F.black[p] & 255)) / 128.0f;
+        if (gain > 0.2f) {
+            long d = lroundf((float)((int)(F.ramp[p] & 255) - (int)(F.black[p] & 255)) / gain) - (32 + (p / 256) % 64);
+            F.shift[p] = d >= -3 && d <= 3 ? (int8_t)d : 0;
+        }
+    }
+    return any;
+}
+
+/* In the plane of the characters, just in front of them: they go behind it as in the 2D picture. */
+static void draw_front(int rows) {
+    int rect[4] = {crop, 0, 256 - crop, rows};
+    float x0 = (float)crop, x1 = 256.0f - (float)crop, h = (float)rows, at = -ROOM_DEPTH * 0.5f + 0.5f;
+    Vertex q[4] = {{x0, at, h, x0, 0}, {x1, at, h, x1, 0}, {x1, at, 0, x1, h}, {x0, at, 0, x0, h}};
+    memcpy(R.copy, R.out, (size_t)R.w * (size_t)R.h * sizeof *R.copy);
+    quad(q, NULL, rect, 256, MODE_FRONT);
+}
+
+void view3d_render(Game *g, const uint32_t *palette, const uint32_t *shown, const uint32_t *words, ViewFront front, uint32_t *out, int w, int h) {
     static uint8_t picture[256 * 240], bg[256 * 240], planes[VIEW3D_GROUPS * 256 * 240];
     static Relief relief;
     owners_init();
     memset(planes, CLEAR_LAYER, sizeof planes);
-    ppu_set_layers(bg, planes, shown.group);
+    ppu_set_layers(bg, planes, on_screen.group);
     ppu_render(g, picture);
     ppu_set_layers(NULL, NULL, NULL);
     int split = ppu_split_line();
+    static uint32_t plain[256 * 240];
+    R.palette = palette;
+    crop = large_view_enabled() ? 0 : CROP;
+    if (!shown) { /* no atmosphere: the colours of the picture */
+        for (int p = 0; p < 256 * 240; p++) {
+            plain[p] = palette[picture[p] & 63];
+        }
+        shown = plain;
+    }
     if (M(GameMode) != 4 || M(StageState) != 6) { /* not in a level (title, information screen, cut scene): shown flat */
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                out[y * w + x] = palette[picture[(y * 240 / h) * 256 + x * 256 / w] & 63];
+                int p = (y * 240 / h) * 256 + x * 256 / w;
+                out[y * w + x] = words ? words[p] : shown[p];
             }
         }
         return;
@@ -451,43 +606,55 @@ void view3d_render(Game *g, const uint32_t *palette, uint32_t *out, int w, int h
     int rows = M(SideViewFlag) && split < 239 ? split + 1 : 240, bar = (240 - rows) * w / 256, view = h - bar;
     if (R.depth_size < w * h) {
         free(R.depth);
+        free(R.block);
+        free(R.copy);
         R.depth = malloc((size_t)w * (size_t)h * sizeof *R.depth);
-        R.depth_size = R.depth ? w * h : 0;
+        R.block = malloc((size_t)w * (size_t)h * sizeof *R.block);
+        R.copy = malloc((size_t)w * (size_t)h * sizeof *R.copy);
+        R.depth_size = R.depth && R.block && R.copy ? w * h : 0;
     }
-    if (!R.depth || view <= 0) {
+    if (R.depth_size < w * h || view <= 0) {
         return;
     }
     memset(R.depth, 0, (size_t)w * (size_t)h * sizeof *R.depth);
     memset(out, 0, (size_t)w * (size_t)h * sizeof *out);
+    memset(R.block, 0, (size_t)w * (size_t)h * sizeof *R.block);
+    R.block_north = 0;
     R.out = out;
     R.w = w;
     R.h = view;
-    R.palette = palette;
     R.room = M(SideViewFlag) != 0;
+    build_textures(picture, bg, planes, shown, rows);
     build_relief(g, bg, rows, &relief);
     if (R.room) {
-        float low[3] = {CROP, -ROOM_DEPTH, 0}, high[3] = {256 - CROP, 0, (float)rows};
-        float swing = 128.0f * ROOM_FOLLOW, turn = clamped(((float)shown.x[0] - 128.0f) * ROOM_FOLLOW, -swing, swing);
+        float low[3] = {(float)crop, -ROOM_DEPTH, 0}, high[3] = {256.0f - (float)crop, 0, (float)rows};
+        float swing = 128.0f * ROOM_FOLLOW, turn = clamped(((float)on_screen.x[0] - 128.0f) * ROOM_FOLLOW, -swing, swing);
         frame_box(low, high, room_yaw, swing, turn, room_pitch);
-        draw_room(&relief, bg, rows);
+        draw_room(&relief, T.bg, rows);
     } else {
-        float low[3] = {CROP, 0, WATER_DEPTH}, high[3] = {256 - CROP, (float)rows, WALL_HEIGHT};
+        float low[3] = {(float)crop, 0, WATER_DEPTH}, high[3] = {256.0f - (float)crop, (float)rows, WALL_HEIGHT};
         frame_box(low, high, street_yaw, 0.0f, 0.0f, street_pitch);
-        draw_scene(&relief, bg);
+        draw_scene(&relief, T.bg);
     }
     draw_entities(&relief, planes, rows, R.room);
+    if (R.room && front && probe_front(g, front, rows)) {
+        draw_front(rows);
+    }
+    if (words) {
+        draw_words(shown, words, rows, R.room);
+    }
     for (int y = view; y < h; y++) { /* the status bar stays flat */
         int sy = rows + (y - view) * 256 / w;
         for (int x = 0; x < w && sy < 240; x++) {
-            out[y * w + x] = palette[picture[sy * 256 + x * 256 / w] & 63];
+            out[y * w + x] = shown[sy * 256 + x * 256 / w];
         }
     }
     const uint8_t *hud = planes + (size_t)VIEW3D_HUD * 256 * 240; /* the health bar, flat, where the picture has it */
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
-            uint8_t c = hud[(y * 240 / h) * 256 + x * 256 / w];
-            if (c != CLEAR_LAYER) {
-                out[y * w + x] = palette[c & 63];
+            int p = (y * 240 / h) * 256 + x * 256 / w;
+            if (hud[p] != CLEAR_LAYER) {
+                out[y * w + x] = shown[p];
             }
         }
     }
