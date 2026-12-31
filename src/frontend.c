@@ -81,13 +81,19 @@ static int snap_restore(Game *g) /* 1st press: the last snapshot; the following 
     return 1;
 }
 
+static int view3d_shown(void);
+
 static void render(Game *g) {
     large_view_prepare(g); /* key L: what the lines at the top of the screen show (display only) */
     ppu_render(g, idx);
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
         screen[i] = PAL[idx[i] & 63];
     }
-    hitbox_draw(g, screen); /* key H: drawn over the picture only, the game state is not touched */
+    if (view3d_shown()) { /* the 3D view draws the boxes in its scene */
+        hitbox_draw_scenery(g, screen);
+    } else {
+        hitbox_draw(g, screen); /* key H: drawn over the picture only, the game state is not touched */
+    }
 }
 
 static void put16(FILE *f, unsigned v) {
@@ -723,8 +729,16 @@ static const MenuKeys menu_keys = {keys_name, keys_default};
 
 /* The picture of the game: with the CRT look, or stretched by crt.c with a sharp bilinear filter (without Integer scaling, the window is rarely a whole multiple of 256x240,
  * and the window's own stretch gives pixels that are 4 or 5 wide at random: lines), or by the window itself when it is a whole multiple. The picture of the game, plain or with the CRT look (drawn by the processor at the size of the window, with the proportions kept). */
-static int view3d_on;                          /* key V: the 3D view (view3d.c), display only */
 static uint32_t unworded[SCREEN_W * SCREEN_H]; /* the finished picture without the words of the blows, for the 3D view */
+
+/* The passage between 2D and 3D: the view unfolds in 0.4 s, and folds back before the 2D picture takes its place. It unfolds again after every screen that is
+ * shown flat (a new level, the pause, a message). */
+#define FOLD_FRAMES 24
+static int fold_step; /* 0 to FOLD_FRAMES */
+
+static int view3d_shown(void) {
+    return opt_get(OPT_VIEW3D) || fold_step > 0;
+}
 
 /* The 3D view, at the size of the window but no larger than 960 pixels wide (software rendering). */
 static void front_effects(Game *g, uint32_t *picture) { /* what stands in front of the characters */
@@ -748,7 +762,10 @@ static void present_view3d(Game *g) {
         bh = h;
     }
     if (buf) {
-        view3d_render(g, NES_PALETTE, unworded, screen, front_effects, buf, w, h);
+        view3d_set_fold((float)fold_step / FOLD_FRAMES);
+        if (view3d_render(g, NES_PALETTE, unworded, screen, front_effects, buf, w, h)) {
+            fold_step = 0;
+        }
         if (opt_get(OPT_CRT)) { /* the tube's look over the 3D picture, at the size of the window */
             static uint32_t *tube;
             static int tw, th;
@@ -821,7 +838,16 @@ static void apply_display_options(void) {
             platform_set_key(bit, slot, v > 0 ? v : v < 0 ? 0 : platform_default_key(bit, slot));
         }
     }
-    static int fullscreen = -1, integer = -1;
+    static int fullscreen = -1, integer = -1, view3d = 0;
+    if (view3d != opt_get(OPT_VIEW3D)) {
+        view3d = opt_get(OPT_VIEW3D);
+        if (view3d) { /* read again each time: what the editor has just saved shows at once */
+            char data_dir[1200];
+            find_data_dir(data_dir, sizeof data_dir);
+            view3d_tables_load(data_dir);
+        }
+    }
+    view3d_set_camera(opt_get(OPT_VIEW3D_TILT), opt_get(OPT_VIEW3D_TURN), opt_get(OPT_VIEW3D_ZOOM));
     if (fullscreen != opt_get(OPT_FULLSCREEN)) {
         fullscreen = opt_get(OPT_FULLSCREEN);
         platform_set_fullscreen(fullscreen);
@@ -851,9 +877,14 @@ static void run_game_frame(Game *g, int audio) {
         g->frame = 0;
     }
     double t_c = now_ms();
+    if (opt_get(OPT_VIEW3D) && fold_step < FOLD_FRAMES) {
+        fold_step++;
+    } else if (!opt_get(OPT_VIEW3D) && fold_step > 0) {
+        fold_step--;
+    }
     render(g);
     smoke_draw(g, screen);
-    if (!view3d_on) { /* the 3D view draws them itself, in front of the characters */
+    if (!view3d_shown()) { /* the 3D view draws them itself, in front of the characters */
         front_effects(g, screen);
     }
     lighting_game_apply(g, screen, 0);
@@ -863,7 +894,7 @@ static void run_game_frame(Game *g, int audio) {
     if (opt_get(OPT_SHOW_FPS)) {
         count_fps();
     }
-    if (view3d_on) {
+    if (view3d_shown()) {
         present_view3d(g);
     } else {
         present_game();
@@ -1167,7 +1198,7 @@ int main(int argc, char **argv) {
             platform_set_title(large_view_enabled() ? "TMNT (Europe) - port C | LARGE VIEW (L to switch off)"
                                                     : "TMNT (Europe) - port C | top of the screen as on the NES (L for the large view)");
         }
-        if (view3d_on) { /* dragging with the mouse turns the camera */
+        if (opt_get(OPT_VIEW3D)) { /* dragging with the mouse turns the camera */
             static int from_x = -1, from_y;
             int x, y, clicked, down;
             platform_mouse(&x, &y, &clicked, &down);
@@ -1178,13 +1209,9 @@ int main(int argc, char **argv) {
             from_y = y;
         }
         if (ev.view3d) {
-            view3d_on = !view3d_on;
-            if (view3d_on) { /* read again each time: what the editor has just saved shows at once */
-                char data_dir[1200];
-                find_data_dir(data_dir, sizeof data_dir);
-                view3d_tables_load(data_dir);
-            }
-            platform_set_title(view3d_on ? "TMNT (Europe) - port C | 3D VIEW (V to switch off)" : "TMNT (Europe) - port C | 3D view off (V to switch on)");
+            opt_set(OPT_VIEW3D, !opt_get(OPT_VIEW3D));
+            platform_set_title(opt_get(OPT_VIEW3D) ? "TMNT (Europe) - port C | 3D VIEW (V to switch off)"
+                                                   : "TMNT (Europe) - port C | 3D view off (V to switch on)");
         }
         if (ev.flicker) { /* all the sprites of a line are drawn, not only 8 (display only) */
             ppu_set_sprite_limit(ppu_sprite_limit() > 8 ? 8 : 64);

@@ -61,7 +61,7 @@ static int last_mx = -1, last_my = -1;
 static int drag_opt = -1;    /* the slider that the mouse is dragging */
 static int capture_idx = -1; /* the key box that waits for a key (row * 2 + slot), -1 for none */
 static const MenuKeys *keys_api;
-static char page_names[4][12] = {"PLAY", "SOUND", "GRAPHICS", "CONTROLS"};
+static char page_names[5][12] = {"PLAY", "SOUND", "GRAPHICS", "CONTROLS", "3D VIEW"};
 
 /* ------------------------------------------------------------------ setup --- */
 static int file_exists(const char *p) {
@@ -413,9 +413,9 @@ static const char *focus_description(void) {
         return "The level where a new game starts.";
     }
     if (focus_kind == K_TAB) {
-        static const char *const tab_text[4] = {"The edition, the extras and the level of a new game.", "The sound level of the game.",
-                                                "How the picture is drawn.", "The keys and the pad."};
-        return tab_text[focus_arg & 3];
+        static const char *const tab_text[5] = {"The edition, the extras and the level of a new game.", "The sound level of the game.",
+                                                "How the picture is drawn.", "The keys and the pad.", "The game in relief, and where the camera stands."};
+        return tab_text[focus_arg % 5];
     }
     if (focus_kind == K_QUIT) {
         return "Leaves the game.";
@@ -453,9 +453,9 @@ static void draw_background(const Env *e, const uint32_t *picture) {
 }
 
 static void draw_tabs(const Env *e) {
-    for (int i = 0; i < 4; i++) {
-        float x = 40 + (float)i * 212.0f, y = i == page ? 14.0f : 22.0f;
-        UiQuad q = quad(e, x, y, 200.0f, i == page ? 66.0f : 56.0f, 14.0f);
+    for (int i = 0; i < 5; i++) {
+        float x = 40 + (float)i * 190.0f, y = i == page ? 14.0f : 22.0f;
+        UiQuad q = quad(e, x, y, 180.0f, i == page ? 66.0f : 56.0f, 14.0f);
         panel(e, q, i == page ? YELLOW : PAPER, 5);
         if (i != page) {
             ui_halftone_quad(e->ui, &q, 0xC9BFA0, 8.0f * e->s, 1.0f, 0.0f, 255);
@@ -761,6 +761,7 @@ static void draw_base(Ui *ui, const uint32_t *picture, float *scale) {
     static const OptId sound[] = {OPT_VOLUME, OPT_MUTE};
     static const OptId graphics[] = {OPT_LARGE_VIEW, OPT_NO_FLICKER, OPT_HITBOX_VIEW, OPT_FULLSCREEN, OPT_INTEGER_SCALE, OPT_SHOW_FPS,
                                      OPT_CRT,        OPT_CRT_SCAN,   OPT_CRT_MASK,    OPT_CRT_CURVE,  OPT_ATMOSPHERE};
+    static const OptId view3d[] = {OPT_VIEW3D, OPT_VIEW3D_TILT, OPT_VIEW3D_TURN, OPT_VIEW3D_ZOOM};
     switch (page) {
         case 0:
             draw_play_page(&e);
@@ -770,6 +771,9 @@ static void draw_base(Ui *ui, const uint32_t *picture, float *scale) {
             break;
         case 2:
             draw_options_page(&e, graphics, 12, "GRAPHICS");
+            break;
+        case 4:
+            draw_options_page(&e, view3d, 4, "3D VIEW");
             break;
         default:
             draw_controls_page(&e);
@@ -1096,7 +1100,7 @@ static MenuAction menu_update_inner(const MenuInput *in) {
         }
     }
     if ((in->tab_prev || in->tab_next) && !quit_modal) { /* LB and RB turn the pages */
-        page = (page + 4 + in->tab_next - in->tab_prev) % 4;
+        page = (page + 5 + in->tab_next - in->tab_prev) % 5;
         focus_kind = K_TAB;
         focus_arg = page;
     }

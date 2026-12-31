@@ -14,7 +14,7 @@ import render                                      # noqa: E402
 from romdata import default_rom_dir, find_roms    # noqa: E402
 
 PORT_DATA = os.path.join(PORT, "data")
-SHAPES = ".WHRFTLB"
+SHAPES = ".WHRFTLBC"
 DEFAULT_SCALE, DEFAULT_MAX = 50, 24
 
 
@@ -121,7 +121,7 @@ def clean_table(table):
 def save_table(level, table, data_dir=PORT_DATA):
     lines = ["# 3D view (key V): the shapes of the streets of level %d. Written by tools/view3d_editor, read by the game." % level,
              "# cell <id> <row 0> <row 1> <row 2> <row 3>: one letter for each 8x8 square of a 32x32 cell of the map.",
-             "# . ground   W water   H hole   R roof   F facade   T tree or hedge   L low wall or fence   B block",
+             "# . ground   W water   H hole   R roof   F facade   T tree or hedge   L low wall or fence   B block   C cliff",
              "version 1",
              "# height of a building: this percentage of the height of its facade on the picture, at most `max` pixels",
              "scale %d" % table["scale"],

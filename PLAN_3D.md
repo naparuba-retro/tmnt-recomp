@@ -13,37 +13,44 @@ Jouer à tout le jeu dans une vue en relief, avec la même partie qu'en 2D. La t
 
 ## Où on en est
 
-Fait et commité sur la branche `3d` (non poussé) : le prototype, la phase 1, la phase 2 (les rues par tables) et le début de la phase 3 (les intérieurs en profondeur, avancés après le premier essai en jeu).
+Commité sur la branche `3d` (non poussé) : le prototype, les phases 1 à 3, puis les phases 5 et 6, passées avant la 4.
 
-Vérifié sur les parties enregistrées (`build/tmnt_input*.txt`) :
-- images 2D et trace du jeu identiques avec et sans la 3D ;
-- environ 9 ms par image en 768x720 sur ce PC ;
-- formatage et `smoke_test.sh` ;
-- images regardées : rues des niveaux 1 à 5 (début de chaque rue pour 2, 4 et 5 ; une plus longue portion pour 1 et 3), un bâtiment du niveau 4, vue élargie, repli sans table.
+Vérifié sur le film TAS rejoué par le port, qui traverse les six niveaux :
+- images 2D et trace du jeu identiques à la version d'avant, avec la 3D, l'atmosphère et les boîtes de collision ;
+- formatage et `smoke_test.sh`, tests du menu compris ;
+- images regardées : les rues, toutes les scènes vues de côté, la vue élargie, l'atmosphère, les boîtes, la caméra réglée, la transition ;
+- compilation de tout le code commun et de l'outil de rejeu pour une cible Linux (clang du NDK Android) ; la partie fenêtre SDL, inchangée, n'a pas été recompilée.
 
-Pas vérifié : la phase 2 jouée à la main, la souris dans la fenêtre du jeu, la nage, la corde, la camionnette, les boss, la fin, la compilation Linux, le Steam Deck.
+Pas vérifié : les phases 2, 3, 5 et 6 jouées à la main, la marche sur la corde (le film ne la fait pas), la souris et la transition dans la fenêtre du jeu, la compilation gcc avec SDL2 (faite par la CI au prochain envoi), le Steam Deck.
+
+La « version publiée » est préparée, pas faite : les paquets de la CI embarquent les tables `view3d_*.txt` ; rien n'est poussé ni étiqueté.
 
 ## Ce que fait la vue
 
-- **Rues** : chaque niveau a sa table `data/view3d_N.txt` (N de 1 à 5 ; le niveau 6 n'a pas de rue). Pour chaque case de 32×32 de la carte, elle dit ce qu'est chacun de ses 16 carrés de 8×8 : sol, eau, trou, toit, façade, arbre ou haie, muret ou barrière, bloc. Un bâtiment est un toit et la façade dessinée sous lui : la façade se dresse au bord sud, le toit couvre l'emprise des deux. Sa hauteur est un pourcentage de la longueur de la façade sur l'image (`scale`, 50) avec un maximum (`max`, 24). Une case sans ligne est plate ; un niveau sans table revient au relief tiré de la carte de collision. La table est relue à chaque passage en 3D.
+- **Rues** : chaque niveau a sa table `data/view3d_N.txt` (N de 1 à 5 ; le niveau 6 n'a pas de rue). Pour chaque case de 32×32 de la carte, elle dit ce qu'est chacun de ses 16 carrés de 8×8 : sol, eau, trou, toit, façade, arbre ou haie, muret ou barrière, bloc, paroi qui descend (le barrage : tout ce qui est au sud est plus bas). Un bâtiment est un toit et la façade dessinée sous lui : la façade se dresse au bord sud, le toit couvre l'emprise des deux. Sa hauteur est un pourcentage de la longueur de la façade sur l'image (`scale`, 50) avec un maximum (`max`, 24). Une case sans ligne est plate ; un niveau sans table revient au relief tiré de la carte de collision. La table est relue à chaque passage en 3D.
 - **Éditeur** : `python tools/view3d_editor/run.py` (voir son `README.md`).
-- **Intérieurs** : mur du fond en retrait et assombri, blocs de classe `4` avancés, personnages à mi-profondeur. La caméra est placée à gauche (le proche est d'où l'on vient, le lointain vers la droite) et suit un peu le joueur.
+- **Intérieurs** : mur du fond en retrait et assombri, personnages à mi-profondeur. La carte de collision dit ce que devient chaque bloc : les murs (`4`), ce qui bloque (`0C`), les tapis roulants (`0C`, `0D`) et l'eau des égouts (`2` quand le bloc est bleu) sortent jusqu'au premier plan ; les échelles et la porte de leur sommet (`9`, `0A`, `0B`), les poteaux (`7`), la corde (`8`), les pointes et les algues (`1`) et les obstacles sous l'eau (`0F`) sont découpés du décor et dressés dans le plan des personnages. La caméra est placée à gauche (le proche est d'où l'on vient, le lointain vers la droite) et suit un peu le joueur.
+- **Au-delà de l'écran** : le décor de la carte continue autour de l'image et s'assombrit (`src/surround.c`). Les ennemis n'existent que dans la zone du jeu. Dans l'arène du Technodrome, où la carte n'est pas ce que montre l'écran, on ne dessine que l'écran.
+- **Ombres** : les plateformes des intérieurs portent une ombre sur le mur du fond.
+- **Boîtes de collision (H)** : dessinées dans la scène, à la place de chaque personnage.
+- **Réglages** : onglet « 3D VIEW » du menu et `tmnt.ini` (activation, inclinaison, rotation, zoom ; de près, le zoom suit la tortue).
+- **Transition** : la scène se déplie depuis l'image 2D en 0,4 s (et se replie), aussi après la pause et les écrans à plat.
+- **Écrans à plat** : titre, pause, fin, et toute vue de côté sans barre de vie (messages, télévision de Shredder, dirigeable).
 - **Personnages** : dans les rues, un bâtiment qui commence au sud de leurs pieds les cache ; ce qui est derrière eux ne les coupe jamais. Dans les intérieurs, ils restent par-dessus le décor.
 - **Premier plan** : les cascades et les lianes sont dessinées devant les personnages.
 - **Ambiance** : le relief prend les couleurs de l'image 2D finie (éclairage, fumée) ; les onomatopées ont leur propre calque.
 - **Vue élargie (L)** : la 3D prend toute la largeur de l'image.
 - **Filtre CRT** : appliqué par-dessus la 3D, à la taille de la fenêtre (halo, lignes, masque, courbure ; environ 4 ms en 1920×1080).
-- **Souris** : glisser sur l'image change l'angle (rues et intérieurs séparément). Le réglage n'est pas enregistré.
+- **Souris** : glisser sur l'image change l'angle (rues et intérieurs séparément). Ce que fait la souris n'est pas enregistré ; les curseurs du menu le sont.
 
 ## Défauts connus
 
 | Défaut | Cause | Phase |
 |---|---|---|
-| Le mur du barrage (niveau 2) reste couché | il descend vers l'eau, la table ne sait que monter | 6 |
-| Un bâtiment dont la façade est sous le bas de l'écran finit par une tranche sombre | les textures viennent de l'image affichée | 5 |
 | Une tortue collée au nord d'un bâtiment n'en dépasse presque que la tête | le bâtiment la cache, comme demandé | à juger en jouant |
-| Les échelles restent au mur du fond, un peu décalées du personnage | elles ne sont pas solides | 3 |
-| Voir au-delà de l'écran NES | la vue élargie (L) s'arrête aux 256 pixels | 5 |
+| Les arcs électriques de la nage restent au mur du fond | ils ne sont pas dans la carte de collision | à juger en jouant |
+| Sur les toits du niveau 4, la ligne de la corde montre des chiffres, déjà en 2D | pas cherché ; à comparer à l'original | hors 3D |
+| Le dessin de la 3D coûte environ 12 ms par image en 768x720, peu de marge sur les 16,7 | le décor hors écran remplit toute la fenêtre | 4 |
 
 ## Phases
 
@@ -71,7 +78,7 @@ Taille relative : P (petite), M (moyenne), G (grande).
 
 **Terminé quand** les rues des cinq niveaux qui en ont ont leur table et ont été jouées.
 
-### Phase 3 — Les vues de côté (G) — commencée : bâtiments et égouts
+### Phase 3 — Les vues de côté (G) — faite, à essayer en jouant
 - Seconde caméra : l'image devient un plan vertical, les plateformes et les murs sortent vers le joueur, le fond recule.
 - Les entités se placent dans le plan du milieu ; les échelles et les tapis roulants restent lisibles.
 - Traiter un par un les cas à part : bâtiments, égouts, nage du barrage, corde, camionnette, boss, fin.
@@ -85,12 +92,12 @@ Taille relative : P (petite), M (moyenne), G (grande).
 
 **Terminé quand** la 3D tient 60 images par seconde à la taille de la fenêtre.
 
-### Phase 5 — Voir plus loin que l'écran NES (M)
+### Phase 5 — Voir plus loin que l'écran NES (M) — faite, à essayer en jouant
 - Dessiner le décor autour de l'écran avec la méthode de `large_view.c` (le dessin du jeu rejoué sur une copie).
 - Fondu sur les bords.
 - Limite : les ennemis n'existent que dans la zone du jeu, rien n'apparaîtra plus loin.
 
-### Phase 6 — Finitions (M)
+### Phase 6 — Finitions (M) — faite (sauf la publication), à essayer en jouant
 - Ombres, lumières et effets existants adaptés à la 3D ; filtre CRT par-dessus.
 - Boîtes de collision (H) en 3D.
 - Réglages dans le menu et dans `tmnt.ini` : activation, angle, zoom.

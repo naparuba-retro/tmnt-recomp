@@ -4,6 +4,7 @@
 const SHAPES = [
   ['.', 'sol', null], ['W', 'eau', '#00d8ff'], ['H', 'trou', '#202020'], ['R', 'toit', '#ff3030'],
   ['F', 'façade', '#ff9a00'], ['T', 'arbre, haie', '#ff30ff'], ['L', 'muret, barrière', '#ffe000'], ['B', 'bloc', '#a05030'],
+  ['C', 'paroi qui descend', '#00c060'],
 ];
 const COLOURS = Object.fromEntries(SHAPES.map(([letter, , colour]) => [letter, colour]));
 const $ = id => document.getElementById(id);
@@ -228,7 +229,7 @@ async function start() {
     if ((event.ctrlKey || event.metaKey) && key === 's') { event.preventDefault(); save(); return; }
     if ((event.ctrlKey || event.metaKey) && key === 'z') { event.preventDefault(); undo(); return; }
     if (event.target.tagName === 'INPUT') return;
-    const i = '12345678'.indexOf(event.key);
+    const i = '123456789'.indexOf(event.key);
     if (i >= 0) setBrush(SHAPES[i][0]);
   };
   window.onbeforeunload = event => { if (dirty.size) event.preventDefault(); };

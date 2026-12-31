@@ -52,6 +52,13 @@ static const OptInfo info[OPT_COUNT] = {
                         "waterfalls, dust, and comic words now and then where a blow lands (display only).",
                         0, 0, 1, 1, 1},
     [OPT_CRT_CURVE] = {"crt_curve", "graphics", "CRT curve", "The curved glass of a tube. 0 is flat (and faster).", 5, 0, 100, 1, 1},
+    [OPT_VIEW3D] = {"view3d", "view3d", "3D view", "The game seen in relief, from a tilted camera (key V). Drag with the mouse to turn the camera.", 0, 0, 1, 1,
+                    1},
+    [OPT_VIEW3D_TILT] = {"view3d_tilt", "view3d", "Tilt", "How much the 3D camera looks from above. 50 is the normal view.", 50, 0, 100, 1, 1},
+    [OPT_VIEW3D_TURN] = {"view3d_turn", "view3d", "Turn", "Where the 3D camera stands, more to the left or more to the right. 50 is the normal view.", 50, 0,
+                         100, 1, 1},
+    [OPT_VIEW3D_ZOOM] = {"view3d_zoom", "view3d", "Zoom", "How near the 3D camera is. 50 shows the whole picture; nearer, it follows the turtle.", 50, 0, 100,
+                         1, 1},
 #define KEYOPT(row, name, label)                                                                                                                               \
     [OPT_KEY_FIRST + (row) * 2] = {"key_" name "_1", "keys", label " key 1", "The first key of this pad button (0: default, -1: none).", 0, -1, 4096, 1, 1},   \
                              [OPT_KEY_FIRST + (row) * 2 + 1] = {                                                                                               \

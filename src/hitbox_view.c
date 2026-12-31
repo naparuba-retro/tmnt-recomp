@@ -299,26 +299,67 @@ static void draw_terrain(const FrameLog *log, uint32_t *screen) {
     }
 }
 
-void hitbox_draw(Game *g, uint32_t *screen) {
+/* What was recorded for the picture on the screen, or NULL. */
+static const FrameLog *picture_log(const Game *g) {
     if (!enabled || g->frame < 2) {
-        return;
+        return NULL;
     }
     const FrameLog *log = &ring[(g->frame - 2) % LOG_FRAMES];
-    if (!log->used || log->frame != g->frame - 2) {
+    return !log->used || log->frame != g->frame - 2 ? NULL : log;
+}
+
+static uint32_t box_colour(const Box *bx, int x) {
+    if (bx->touch) {
+        return COLOUR_TOUCH;
+    }
+    if (bx->l > bx->r || bx->t > bx->b) {
+        return COLOUR_WRAPPED;
+    }
+    return !bx->tested ? COLOUR_UNTESTED : x == 0 ? COLOUR_PLAYER : x < 5 ? COLOUR_WEAPON : COLOUR_ENEMY;
+}
+
+void hitbox_shown(Game *g, HitboxShown boxes[HITBOX_ENTITIES]) {
+    const FrameLog *log = picture_log(g);
+    memset(boxes, 0, HITBOX_ENTITIES * sizeof *boxes);
+    for (int x = 0; log && x < ENTITIES; x++) {
+        const Box *bx = &log->box[x];
+        if (bx->active) {
+            boxes[x] = (HitboxShown){bx->l, bx->r, bx->t, bx->b, 1, bx->touch, box_colour(bx, x)};
+        }
+    }
+}
+
+int hitbox_probes(Game *g, uint8_t points[HITBOX_PROBES][2]) {
+    const FrameLog *log = picture_log(g);
+    if (!log) {
+        return 0;
+    }
+    memcpy(points, log->probe, sizeof log->probe);
+    return log->nprobes;
+}
+
+void hitbox_draw_scenery(Game *g, uint32_t *screen) {
+    const FrameLog *log = picture_log(g);
+    if (log) {
+        draw_terrain(log, screen);
+    }
+}
+
+void hitbox_draw(Game *g, uint32_t *screen) {
+    const FrameLog *log = picture_log(g);
+    if (!log) {
         return;
     }
     draw_terrain(log, screen);
-    {
-        for (int i = 0; i < log->nprobes; i++) { /* the points of the turtle where the map is read: a hazard or solid tile under one of them counts */
-            for (int d = -1; d <= 1; d++) {
-                int x = log->probe[i][0] + d, y = log->probe[i][1];
-                if (y < SCREEN_H) {
-                    screen[y * SCREEN_W + (x & 255)] = COLOUR_PROBE;
-                }
-                y = log->probe[i][1] + d;
-                if (y >= 0 && y < SCREEN_H) {
-                    screen[y * SCREEN_W + log->probe[i][0]] = COLOUR_PROBE;
-                }
+    for (int i = 0; i < log->nprobes; i++) { /* the points of the turtle where the map is read: a hazard or solid tile under one of them counts */
+        for (int d = -1; d <= 1; d++) {
+            int x = log->probe[i][0] + d, y = log->probe[i][1];
+            if (y < SCREEN_H) {
+                screen[y * SCREEN_W + (x & 255)] = COLOUR_PROBE;
+            }
+            y = log->probe[i][1] + d;
+            if (y >= 0 && y < SCREEN_H) {
+                screen[y * SCREEN_W + log->probe[i][0]] = COLOUR_PROBE;
             }
         }
     }
@@ -327,17 +368,8 @@ void hitbox_draw(Game *g, uint32_t *screen) {
         if (!bx->active) {
             continue;
         }
-        uint32_t c = x == 0 ? COLOUR_PLAYER : x < 5 ? COLOUR_WEAPON : COLOUR_ENEMY;
+        uint32_t c = box_colour(bx, x);
         int wrapped = bx->l > bx->r || bx->t > bx->b;
-        if (!bx->tested) {
-            c = COLOUR_UNTESTED;
-        }
-        if (wrapped) {
-            c = COLOUR_WRAPPED;
-        }
-        if (bx->touch) {
-            c = COLOUR_TOUCH;
-        }
         outline(screen, bx->l, bx->r, bx->t, bx->b, c);
         if (bx->touch && !wrapped && bx->r - bx->l > 2 && bx->b - bx->t > 2) {
             outline(screen, bx->l + 1, bx->r - 1, bx->t + 1, bx->b - 1, c); /* a touching pair is drawn thicker */

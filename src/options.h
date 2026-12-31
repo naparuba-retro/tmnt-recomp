@@ -34,6 +34,11 @@ typedef enum {
     OPT_CRT_MASK,   /* 0 to 100 */
     OPT_CRT_CURVE,  /* 0 to 100 */
     OPT_ATMOSPHERE, /* the mood: the lighting of lighting.c (sewers, streets, warehouses) and the vines of vines.c (dam) */
+    /* the 3D view (view3d.c), display only */
+    OPT_VIEW3D,      /* key V */
+    OPT_VIEW3D_TILT, /* 0 to 100, 50 = the normal camera: higher is seen more from above */
+    OPT_VIEW3D_TURN, /* 0 to 100, 50 = the normal camera: seen more from the left or from the right */
+    OPT_VIEW3D_ZOOM, /* 0 to 100, 50 = the whole picture */
     /* the keyboard: two keys for each pad button, in the order A, B, Select, Start, Up, Down, Left, Right (OPT_KEY). 0 = the default key of the platform,
      * -1 = no key, otherwise the key code of the platform layer (platform.h) */
     OPT_KEY_FIRST,

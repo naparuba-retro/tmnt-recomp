@@ -71,6 +71,25 @@ by default; the J key (or `--fixes`) switches them on, and the window title show
 The spawn mask (key S, `data/spawn_mask.txt`) is edited with the spawn editor, a small local web tool (`tools/spawn_editor/`, `python run.py`, needs Python 3 and Pillow, and
 your own ROM in `rom/`): it draws the levels and the enemies from your ROM, so what it generates (`build/`) must never be published.
 
+### 3D view
+
+`src/view3d.c` draws the finished picture of the game from a tilted camera, with its own software rasterizer (textured quads and a depth buffer, no GPU). It only reads
+the game: the replays and the 2D pictures are the same with it. Everything it shows comes from the user's ROM at run time.
+
+- **Layers.** `ppu_render` writes apart the background and one plane of sprites per entity; `DrawSprites` says which entity each sprite slot belongs to. The sprites
+  stand upright in the scene, at the height of the ground under their entity.
+- **Streets** (top view). `data/view3d_1.txt` to `view3d_5.txt` say, for each 32x32 cell of the level's map, what its sixteen 8x8 squares are: ground, water, hole, roof,
+  facade, tree, low wall, block or cliff (a wall that drops: the dam). `python tools/view3d_editor/run.py` edits them. A level without a table gets a relief taken from the
+  collision map. The tables are read again each time the 3D view is switched on.
+- **Indoor scenes** (side view). The collision map says what each square becomes: walls, belts and sewer water come out to the front; ladders, posts, the rope, spikes
+  and seaweed are cut out of the background and stood in the plane of the characters.
+- **Beyond the screen.** `src/surround.c` decodes the level's map around the picture (blocks, cells, tiles, palettes), shaded to black away from the screen. Where that
+  map is not what the picture shows (the arena of the Technodrome), only the screen is drawn. There are no enemies out there: the game has none.
+- **Camera.** `view3d`, `view3d_tilt`, `view3d_turn` and `view3d_zoom` in `tmnt.ini` (0 to 100, 50 = the normal view). Nearer than 50, the zoom follows the turtle.
+
+Cost: about 12 ms per picture at 768x720 on the machine it was written on; it has not been measured on a Steam Deck. The pictures can be written by the replay tool
+(`TMNT_VIEW3D=1`, with `TMNT_VIEW3D_FX`, `TMNT_VIEW3D_CRT`, `TMNT_VIEW3D_TIME`, `TMNT_VIEW3D_CAM=tilt,turn,zoom`, `TMNT_VIEW3D_FOLD`, `TMNT_HITBOX`).
+
 ## Tests
 
 - `bash tools/smoke_test.sh` : tests that need no ROM (usage, refusal of a wrong ROM, help screen when the ROM is missing). They run in the CI.
@@ -90,14 +109,15 @@ your own ROM in `rom/`): it draws the levels and the enemies from your ROM, so w
       menu.c ui.c          the menu (comic-book pages) and its software renderer (stb_truetype, stb_image in third_party/)
       options.c            the list of options (editions, extras, keys...) and tmnt.ini
       crt.c                the CRT filter (scanlines, mask, glow, curvature), drawn by the processor
+      view3d*.c surround.c the 3D view, its street tables and the scenery around the screen
       ppu.c apu.c nmi.c    the NES hardware and the console's frame loop
       player/ enemies/     the player, the enemies and the bosses (one file per enemy or family)
       scenes/ stage_play/  cutscenes, level play, spawns, objects
       ram_map.h            names of the RAM variables
     images/                screenshots of the menu for this file (the game's logo is blurred in them)
     tests/reference_game/  recorded inputs of the reference game and fingerprints of its original trace
-    data/                  data that comes with the game: spawn_mask.txt, fonts/ and ui/ of the menu (read from the folder next to the executable)
-    tools/                 formatting and tests; spawn_editor/ is the editor of the spawn mask
+    data/                  data that comes with the game: spawn_mask.txt, view3d_*.txt, fonts/ and ui/ of the menu (read from the folder next to the executable)
+    tools/                 formatting and tests; spawn_editor/ and view3d_editor/ are the editors of the spawn mask and of the 3D street tables
 
 Comments in the code give the address of the original 6502 routine each function comes from (for instance `B5 $8907` = bank 5, address `$8907`).
 
@@ -139,6 +159,7 @@ All the keys of the game (the pad keys can be changed in the menu; a key that th
 | R | switch the balance options on / off: more damage for Leonardo, Raphael and Michelangelo and a longer reach for Raphael (see `FIXES.md`) |
 | F | remove the sprite flicker (see below) |
 | L | large view: no random tiles at the top of the screen (see below) |
+| V | 3D view on / off (see below); the mouse turns its camera |
 
 Options: `--level2` ... `--level6` start directly in a level, `--state file` starts from a state saved by F10 (`tmnt_capture_N.state`) with the same version of the game (a development help), `--level2-water` starts in the water of the dam of level 2 (a development shortcut: the game plays the recorded inputs of `data/level2_water.txt`, from the title to the first frame of the swim, at once and with nothing shown, with the Whole Pizza options off, then hands the pad over; it needs the `data` folder), `--invincible`, `--hitbox` (hit boxes shown from the start), `--fixes` (the fixes of `FIXES.md` on from the start), `--water-fixes` (the water ones), `--camera-fix` (the camera one), `--balance` (the balance options on from the start), `--spawn-mask [file]` (the spawn mask on from the start; alone, it uses the `data/spawn_mask.txt` that comes with the game, in a `data` folder next to the executable like the `rom` folder; see `FIXES.md`), `--no-flicker` (no sprite flicker from the start), `--large` (large view from the start), `--no-menu` (no launcher), `--blur-logo` (the game's logo shown in the menu is blurred beyond recognition: for screenshots), `--input file` (plays the pad
 from a file of `first last mask` ranges instead of the keyboard), `--dump N name` (windowless: writes `name.bmp` and `name.wav` after N frames).

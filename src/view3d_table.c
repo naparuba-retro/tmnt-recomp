@@ -41,7 +41,7 @@ static void read_line(int area, char *line) {
     } else if (n == 6 && !strcmp(word[0], "cell") && hex(word[1]) >= 0) {
         char shapes[16];
         for (int row = 0; row < 4; row++) {
-            if (strlen(word[2 + row]) != 4 || strspn(word[2 + row], ".WHRFTLB") != 4) {
+            if (strlen(word[2 + row]) != 4 || strspn(word[2 + row], ".WHRFTLBC") != 4) {
                 return;
             }
             memcpy(shapes + row * 4, word[2 + row], 4);

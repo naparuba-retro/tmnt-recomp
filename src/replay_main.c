@@ -349,10 +349,19 @@ static void write_view3d(Game *g, const char *dir, const uint8_t *picture) {
         loaded = 1;
         view3d_tables_load(getenv("TMNT_VIEW3D_DATA") ? getenv("TMNT_VIEW3D_DATA") : "data");
     }
+    if (getenv("TMNT_VIEW3D_CAM")) { /* the camera of the menu: "tilt,turn,zoom" */
+        int tilt = 50, turn = 50, zoom = 50;
+        sscanf(getenv("TMNT_VIEW3D_CAM"), "%d,%d,%d", &tilt, &turn, &zoom);
+        view3d_set_camera(tilt, turn, zoom);
+    }
+    if (getenv("TMNT_VIEW3D_FOLD")) { /* a step of the passage between 2D and 3D, 0 to 100 */
+        view3d_set_fold((float)atoi(getenv("TMNT_VIEW3D_FOLD")) / 100.0f);
+    }
     static uint32_t out[768 * 720], shown[256 * 240];
     for (int i = 0; i < 256 * 240; i++) {
         shown[i] = NES_PALETTE[picture[i] & 63];
     }
+    hitbox_draw_scenery(g, shown);  /* TMNT_HITBOX=1: as in the game, the 3D view draws the boxes itself */
     if (getenv("TMNT_VIEW3D_FX")) { /* the effects that need no earlier frame */
         opt_set(OPT_ATMOSPHERE, 1);
         lighting_game_apply(g, shown, 1);
@@ -898,7 +907,7 @@ static int menu_logic_tests(const char *dir, Ui *ui) {
     menu_step(ui, (MenuInput){.mouse_x = -1, .mouse_y = -1, .tab_prev = 1});
     menu_draw(ui, NULL);
     menu_expect(menu_item_centre(MENU_ITEM_TAB, 3, &cx, &cy) && !menu_item_centre(MENU_ITEM_EDITION, 1, &cx, &cy),
-                "LB on the first page wraps to the last (CONTROLS)");
+                "LB on the first page wraps to the last (3D VIEW)");
     menu_step(ui, (MenuInput){.mouse_x = -1, .mouse_y = -1, .back = 1});
     menu_expect(menu_is_open(), "B does not close the launcher (no game is running)");
     menu_open(1);
@@ -1244,8 +1253,8 @@ static int menu_shots(const char *dir) {
     }
     Ui ui = {0};
     ui_resize(&ui, w, h);
-    static const char *const names[] = {"play", "sound", "graphics", "controls"};
-    for (int p = 0; p < 4; p++) {
+    static const char *const names[] = {"play", "sound", "graphics", "controls", "view3d"};
+    for (int p = 0; p < 5; p++) {
         menu_open(p == 0 ? 0 : 1);
         menu_select_page(p);
         MenuInput none = {0};

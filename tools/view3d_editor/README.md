@@ -1,6 +1,6 @@
 # Éditeur des formes de la vue 3D
 
-Dit à la vue 3D (touche V) ce qu'est le décor des rues : sol, eau, trou, toit, façade, arbre ou haie, muret ou barrière, bloc.
+Dit à la vue 3D (touche V) ce qu'est le décor des rues : sol, eau, trou, toit, façade, arbre ou haie, muret ou barrière, bloc, paroi qui descend.
 
 ```
 python tools/view3d_editor/run.py
@@ -13,7 +13,7 @@ Il faut Python, Pillow et la ROM du jeu (dans `port/rom` ou dans le dossier `rom
 
 - Un onglet par niveau qui a des rues (1 à 5).
 - Cliquer sur la carte choisit une case de 32×32. La peindre par carrés de 8×8 la change partout où elle revient dans ce niveau.
-- Touches 1 à 8 : la forme. Maj + clic : toute la case. Clic droit : reprend la forme d'un carré. Ctrl+Z annule, Ctrl+S enregistre.
+- Touches 1 à 9 : la forme. Maj + clic : toute la case. Clic droit : reprend la forme d'un carré. Ctrl+Z annule, Ctrl+S enregistre.
 - « Hauteur » : part de la longueur de la façade dessinée qui devient la hauteur du bâtiment, avec un maximum en pixels. Plus haut, les façades se
   lisent mieux et cachent davantage les personnages qui passent derrière.
 - Dans le jeu, appuyer deux fois sur V pour relire les tables.
@@ -31,4 +31,5 @@ cell 05 RRRR RRRR FFFF FFFF
 ```
 
 `cell` donne l'identifiant de la case (hexadécimal) puis ses quatre rangées de haut en bas : `.` sol, `W` eau, `H` trou, `R` toit, `F` façade,
-`T` arbre, `L` muret, `B` bloc. Un bâtiment est une suite de `R` suivie vers le bas d'une suite de `F`.
+`T` arbre, `L` muret, `B` bloc, `C` paroi qui descend. Un bâtiment est une suite de `R` suivie vers le bas d'une suite de `F`. Une suite de `C` est un mur
+qui descend : il se dresse sous le terrain qui est au nord, et tout ce qui est au sud de lui dans la colonne est plus bas (barrage du niveau 2).

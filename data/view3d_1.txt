@@ -1,6 +1,6 @@
 # 3D view (key V): the shapes of the streets of level 1. Written by tools/view3d_editor, read by the game.
 # cell <id> <row 0> <row 1> <row 2> <row 3>: one letter for each 8x8 square of a 32x32 cell of the map.
-# . ground   W water   H hole   R roof   F facade   T tree or hedge   L low wall or fence   B block
+# . ground   W water   H hole   R roof   F facade   T tree or hedge   L low wall or fence   B block   C cliff
 version 1
 # height of a building: this percentage of the height of its facade on the picture, at most `max` pixels
 scale 50
