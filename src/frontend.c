@@ -748,6 +748,24 @@ static void present_view3d(Game *g) {
     }
     if (buf) {
         view3d_render(g, NES_PALETTE, unworded, screen, front_effects, buf, w, h);
+        if (opt_get(OPT_CRT)) { /* the tube's look over the 3D picture, at the size of the window */
+            static uint32_t *tube;
+            static int tw, th;
+            int ww, wh;
+            platform_window_size(&ww, &wh);
+            if (ww != tw || wh != th || !tube) {
+                free(tube);
+                tube = (uint32_t *)malloc((size_t)ww * (size_t)wh * sizeof *tube);
+                tw = ww;
+                th = wh;
+            }
+            if (tube) {
+                CrtParams p = {opt_get(OPT_CRT_SCAN), opt_get(OPT_CRT_MASK), opt_get(OPT_CRT_CURVE), 0, 0};
+                crt_overlay(tube, ww, wh, buf, w, h, &p);
+                platform_present_hd(tube, ww, wh);
+                return;
+            }
+        }
         platform_present_hd(buf, w, h);
     }
 }

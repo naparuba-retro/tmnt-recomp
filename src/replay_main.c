@@ -359,6 +359,33 @@ static void write_view3d(Game *g, const char *dir, const uint8_t *picture) {
         fwrite(out, sizeof out, 1, f);
         fclose(f);
     }
+    if (getenv("TMNT_VIEW3D_CRT")) {
+        static uint32_t tube[1920 * 1080];
+        CrtParams p = {opt_get(OPT_CRT_SCAN), opt_get(OPT_CRT_MASK), opt_get(OPT_CRT_CURVE), 0, 0};
+        if (getenv("TMNT_VIEW3D_TIME")) { /* the cost of the filter on a full HD window, over 50 runs */
+            struct timespec a, b;
+            timespec_get(&a, TIME_UTC);
+            for (int i = 0; i < 50; i++) {
+                crt_overlay(tube, 1920, 1080, out, 768, 720, &p);
+            }
+            timespec_get(&b, TIME_UTC);
+            fprintf(stderr, "crt_overlay 1920x1080: %.1f ms\n", ((double)(b.tv_sec - a.tv_sec) * 1e3 + (double)(b.tv_nsec - a.tv_nsec) / 1e6) / 50.0);
+            timespec_get(&a, TIME_UTC);
+            for (int i = 0; i < 50; i++) {
+                view3d_render(g, NES_PALETTE, shown, NULL, NULL, out, 768, 720);
+            }
+            timespec_get(&b, TIME_UTC);
+            fprintf(stderr, "view3d_render 768x720: %.1f ms\n", ((double)(b.tv_sec - a.tv_sec) * 1e3 + (double)(b.tv_nsec - a.tv_nsec) / 1e6) / 50.0);
+        }
+        crt_overlay(tube, 768, 720, out, 768, 720, &p);
+        char name[512];
+        snprintf(name, sizeof name, "%s/c%05u.raw", dir, g->frame);
+        FILE *f = fopen(name, "wb");
+        if (f) {
+            fwrite(tube, sizeof *tube, 768 * 720, f);
+            fclose(f);
+        }
+    }
 }
 
 static void dump_outputs(Replay *r) {

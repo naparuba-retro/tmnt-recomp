@@ -32,6 +32,7 @@ Pas vérifié : la souris dans la fenêtre du jeu, la nage, la corde, la camionn
 - **Premier plan** : les cascades et les lianes sont dessinées devant les personnages.
 - **Ambiance** : le relief prend les couleurs de l'image 2D finie (éclairage, fumée) ; les onomatopées ont leur propre calque.
 - **Vue élargie (L)** : la 3D prend toute la largeur de l'image.
+- **Filtre CRT** : appliqué par-dessus la 3D, à la taille de la fenêtre (halo, lignes, masque, courbure ; environ 4 ms en 1920×1080).
 - **Souris** : glisser sur l'image change l'angle (rues et intérieurs séparément). Le réglage n'est pas enregistré.
 
 ## Défauts connus

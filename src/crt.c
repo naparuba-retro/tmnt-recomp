@@ -367,3 +367,103 @@ void crt_render(uint32_t *out, int w, int h, const uint32_t *src, const CrtParam
         render_flat(out, w);
     }
 }
+
+/* The overlay: where each window pixel reads the picture and how bright the tube is there only change with the sizes and the settings, so they are computed once. */
+#define OUTSIDE 0xFFFFFFFFu
+static struct {
+    const uint32_t *src;
+    int w, h, sw, sh;
+    CrtParams p;
+    uint32_t *at;          /* the pixel of the source (the nearest one), or OUTSIDE */
+    uint16_t *gain, *halo; /* the beam of the scanline and the soft edge (of 256); the pixel of the glow */
+} ov;
+
+static int overlay_map(int w, int h, int sw, int sh, const CrtParams *p) {
+    if (ov.at && ov.w == w && ov.h == h && ov.sw == sw && ov.sh == sh && memcmp(&ov.p, p, sizeof *p) == 0) {
+        return 1;
+    }
+    free(ov.at);
+    free(ov.gain);
+    free(ov.halo);
+    ov.at = (uint32_t *)malloc((size_t)w * (size_t)h * sizeof *ov.at);
+    ov.gain = (uint16_t *)malloc((size_t)w * (size_t)h * sizeof *ov.gain);
+    ov.halo = (uint16_t *)malloc((size_t)w * (size_t)h * sizeof *ov.halo);
+    if (!ov.at || !ov.gain || !ov.halo) {
+        free(ov.at);
+        ov.at = NULL;
+        return 0;
+    }
+    ov.w = w;
+    ov.h = h;
+    ov.sw = sw;
+    ov.sh = sh;
+    ov.p = *p;
+    float warp_x = 0.10f * (float)p->curve / 100.0f, warp_y = 0.13f * (float)p->curve / 100.0f;
+    for (int oy = 0; oy < h; oy++) {
+        float vc = ((float)oy + 0.5f) / (float)h * 2.0f - 1.0f;
+        for (int ox = 0; ox < w; ox++) {
+            size_t i = (size_t)oy * (size_t)w + (size_t)ox;
+            float uc = ((float)ox + 0.5f) / (float)w * 2.0f - 1.0f;
+            float u = uc * (1.0f + vc * vc * warp_x) * 0.5f + 0.5f, v = vc * (1.0f + uc * uc * warp_y) * 0.5f + 0.5f;
+            float border = fminf(fminf(u, 1.0f - u) * (float)w, fminf(v, 1.0f - v) * (float)h);
+            if (border < 0.0f) {
+                ov.at[i] = OUTSIDE;
+                continue;
+            }
+            float line = v * SH - 0.5f;
+            int dist = clampi((int)((line - floorf(line)) * 256.0f), 0, 256), beam = st.beam[dist] + st.beam[256 - dist];
+            int edge = p->curve > 0 && border < 6.0f ? (int)(border / 6.0f * 256.0f) : 256;
+            ov.at[i] = (uint32_t)(clampi((int)(v * (float)sh), 0, sh - 1) * sw + clampi((int)(u * (float)sw), 0, sw - 1));
+            ov.gain[i] = (uint16_t)(beam * edge >> 8);
+            ov.halo[i] = (uint16_t)(clampi((int)(v * SH), 0, SH - 1) * SW + clampi((int)(u * SW), 0, SW - 1));
+        }
+    }
+    return 1;
+}
+
+static void overlay_rows(int first, int last) {
+    int w = job_w;
+    for (int oy = first; oy < last; oy++) {
+        size_t i = (size_t)oy * (size_t)w;
+        int column = 0; /* ox % 3 */
+        for (int ox = 0; ox < w; ox++, i++, column = column == 2 ? 0 : column + 1) {
+            uint32_t at = ov.at[i], pixel = 0;
+            if (at != OUTSIDE) {
+                uint32_t c = ov.src[at];
+                const uint16_t *halo = &glow[(size_t)ov.halo[i] * 3];
+                if (c | halo[0] | halo[1] | halo[2]) { /* much of the 3D picture is black */
+                    int gain = ov.gain[i];
+                    for (int k = 0; k < 3; k++) {
+                        int light = lut_in[(c >> (16 - 8 * k)) & 255] + ((halo[k] * BLOOM) >> 8);
+                        light = ((light * gain) >> 8) * (column == k ? st.mask_lit : st.mask_dark) >> 8;
+                        pixel |= (uint32_t)lut_out[light > LIN_MAX ? LIN_MAX : light] << (16 - 8 * k);
+                    }
+                }
+            }
+            job_out[i] = pixel;
+        }
+    }
+}
+
+void crt_overlay(uint32_t *out, int w, int h, const uint32_t *src, int sw, int sh, const CrtParams *p) {
+    init_luts();
+    if (!st.valid || st.w != w || st.h != h || memcmp(&st.p, p, sizeof *p) != 0) {
+        rebuild(w, h, p); /* the beam and the mask */
+    }
+    if (!st.valid || !overlay_map(w, h, sw, sh, p)) {
+        return;
+    }
+    for (int y = 0; y < SH; y++) { /* the glow is made from the picture at the size of the game's */
+        for (int x = 0; x < SW; x++) {
+            uint32_t c = src[(size_t)((y * 2 + 1) * sh / (SH * 2)) * (size_t)sw + (size_t)((x * 2 + 1) * sw / (SW * 2))];
+            lin[(y * SW + x) * 3] = lut_in[(c >> 16) & 255];
+            lin[(y * SW + x) * 3 + 1] = lut_in[(c >> 8) & 255];
+            lin[(y * SW + x) * 3 + 2] = lut_in[c & 255];
+        }
+    }
+    add_glow();
+    ov.src = src;
+    job_out = out;
+    job_w = w;
+    parallel_rows(overlay_rows, h);
+}
