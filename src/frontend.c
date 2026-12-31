@@ -746,6 +746,52 @@ static void front_effects(Game *g, uint32_t *picture) { /* what stands in front 
     cascades_draw(g, picture);
 }
 
+static double frame_start; /* when the work on the current frame began */
+
+/* The CRT filter over the 3D picture, shown in the window. When a frame takes too long on a slow machine (a Steam Deck with the atmosphere too), the filter is
+ * drawn at half the size, which the window stretches, until the full size fits again. */
+static void present_tube(const uint32_t *view, int w, int h) {
+    static uint32_t *tube;
+    static int tw, th, div = 1, calm;
+    static double avg;
+    int ww, wh;
+    platform_window_size(&ww, &wh);
+    int rw = ww / div, rh = wh / div;
+    if (rw != tw || rh != th || !tube) {
+        free(tube);
+        tube = (uint32_t *)malloc((size_t)rw * (size_t)rh * sizeof *tube);
+        tw = rw;
+        th = rh;
+    }
+    if (!tube) {
+        platform_present_hd(view, w, h);
+        return;
+    }
+    CrtParams p = {opt_get(OPT_CRT_SCAN), opt_get(OPT_CRT_MASK), opt_get(OPT_CRT_CURVE), 0, 0};
+    double t0 = now_ms();
+    crt_overlay(tube, rw, rh, view, w, h, &p);
+    double t1 = now_ms(), filter = t1 - t0;
+    /* the work of the frame up to here: showing it is left out, it may wait for the screen. One long frame (a level that loads) does not count for much */
+    double work = t1 - frame_start;
+    avg = avg * 0.9 + (work < 20.0 ? work : 20.0) * 0.1;
+    if (div == 1 && avg > 14.5) {
+        div = 2;
+        calm = 0;
+    } else if (div == 2) {
+        calm = avg + filter * 3.0 < 14.5 ? calm + 1 : 0; /* the full size costs at most about four times as much */
+        if (calm > 180) {
+            div = 1;
+        }
+    }
+    static int said = 1;
+    FILE *f = div != said ? frame_log_file() : NULL;
+    if (f) { /* TMNT_FRAMELOG: when the look of the filter changes */
+        fprintf(f, "3D CRT filter at 1/%d of the window, frame work %.1f ms%c", div, avg, 10);
+    }
+    said = div;
+    platform_present_hd(tube, rw, rh);
+}
+
 static void present_view3d(Game *g) {
     static uint32_t *buf;
     static int bw, bh;
@@ -766,23 +812,9 @@ static void present_view3d(Game *g) {
         if (view3d_render(g, NES_PALETTE, unworded, screen, front_effects, buf, w, h)) {
             fold_step = 0;
         }
-        if (opt_get(OPT_CRT)) { /* the tube's look over the 3D picture, at the size of the window */
-            static uint32_t *tube;
-            static int tw, th;
-            int ww, wh;
-            platform_window_size(&ww, &wh);
-            if (ww != tw || wh != th || !tube) {
-                free(tube);
-                tube = (uint32_t *)malloc((size_t)ww * (size_t)wh * sizeof *tube);
-                tw = ww;
-                th = wh;
-            }
-            if (tube) {
-                CrtParams p = {opt_get(OPT_CRT_SCAN), opt_get(OPT_CRT_MASK), opt_get(OPT_CRT_CURVE), 0, 0};
-                crt_overlay(tube, ww, wh, buf, w, h, &p);
-                platform_present_hd(tube, ww, wh);
-                return;
-            }
+        if (opt_get(OPT_CRT)) { /* the tube's look over the 3D picture */
+            present_tube(buf, w, h);
+            return;
         }
         platform_present_hd(buf, w, h);
     }
@@ -865,6 +897,7 @@ static void run_game_frame(Game *g, int audio) {
         snap_save(g); /* end of the 1st frame of the series: stable state between two frames */
     }
     double t_a = now_ms();
+    frame_start = t_a;
     logic_frame(g, 1);
     double t_b = now_ms();
     if (g->left_attract && g->ram[GameMode] == 4) { /* level loaded, but the rest is not ported: the frame is kept */

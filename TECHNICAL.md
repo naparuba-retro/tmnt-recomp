@@ -99,7 +99,11 @@ pace the processor runs slower between two pictures. On the first two minutes of
 | 3D | 60.0 | 8.2 ms |
 | 3D and CRT | 60.0 | 11.5 ms |
 | 3D and atmosphere | 59.7 | 11.6 ms |
-| 3D, atmosphere and CRT | 57 to 58 (54.6 in the worst 10 s) | 14.6 to 14.9 ms |
+| 3D, atmosphere and CRT | 59.5 (57.8 in the worst 10 s) | 12.8 ms |
+
+The last line is measured over four minutes, with the fallback of the CRT filter: when the work of a frame stays over 14.5 ms, the filter of the 3D view is drawn at
+half the size of the window, which stretches it (softer, without the phosphor dots), until the full size fits again. It changed three times in those four minutes.
+Without the fallback: 57 to 58 images per second, 54.6 in the worst 10 s. `TMNT_FRAMELOG` notes each change.
 
 The pictures can be written by the replay tool
 (`TMNT_VIEW3D=1`, with `TMNT_VIEW3D_FX`, `TMNT_VIEW3D_CRT`, `TMNT_VIEW3D_TIME`, `TMNT_VIEW3D_CAM=tilt,turn,zoom`, `TMNT_VIEW3D_FOLD`, `TMNT_HITBOX`).
