@@ -217,6 +217,9 @@ void platform_poll(PlatformEvents *ev) {
                 case SDLK_l:
                     pending.large = 1;
                     break;
+                case SDLK_v:
+                    pending.view3d = 1;
+                    break;
                 case SDLK_F11:
                     pending.fullscreen = 1;
                     break;

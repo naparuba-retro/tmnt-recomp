@@ -37,6 +37,11 @@ void ppu_set_large(int on, const PpuRowAbove *row_above, const PpuRowAbove *rows
 typedef void (*PpuWriteHook)(uint16_t addr, int vram_index, uint8_t value);
 void ppu_set_write_hook(PpuWriteHook hook);
 
+/* The next ppu_render() also writes the layers apart (256x240 each): the background alone, and the sprites by group, one plane per group (`planes`, 0xFF where
+ * there is nothing; the caller clears them). `plane_of_slot` gives the group of each of the 64 sprites. A plane keeps the pixels of its sprites that the sprites of
+ * another group cover. NULL: off. */
+void ppu_set_layers(uint8_t *background, uint8_t *planes, const uint8_t *plane_of_slot);
+
 /* Sprites drawn per line: 8 like the NES (the default), or all of them (64) to remove the flicker. Display only: the game's memory does not change, and
  * neither does the replay tool, which keeps the default. */
 void ppu_set_sprite_limit(int per_line);

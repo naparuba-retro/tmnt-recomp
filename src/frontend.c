@@ -13,6 +13,7 @@
 #include "hitbox_view.h"
 #include "large_view.h"
 #include "lighting_game.h"
+#include "view3d.h"
 #include "vines.h"
 #include "smoke.h"
 #include "cascades.h"
@@ -28,13 +29,7 @@
 #define TITLE "TMNT (Europe) - port C"
 
 /* default Mesen palette (NES indices $00-$3F as 0xRRGGBB) */
-static const uint32_t PAL[64] = {
-    0x666666, 0x002A88, 0x1412A7, 0x3B00A4, 0x5C007E, 0x6E0040, 0x6C0600, 0x561D00, 0x333500, 0x0B4800, 0x005200, 0x004F08, 0x00404D,
-    0x000000, 0x000000, 0x000000, 0xADADAD, 0x155FD9, 0x4240FF, 0x7527FE, 0xA01ACC, 0xB71E7B, 0xB53120, 0x994E00, 0x6B6D00, 0x388700,
-    0x0D9300, 0x008F32, 0x007C8D, 0x000000, 0x000000, 0x000000, 0xFFFEFF, 0x64B0FF, 0x9290FF, 0xC676FF, 0xF36AFF, 0xFE6ECC, 0xFE8170,
-    0xEA9E22, 0xBCBE00, 0x88D800, 0x5CE430, 0x45E082, 0x48CDDE, 0x4F4F4F, 0x000000, 0x000000, 0xFFFEFF, 0xC0DFFF, 0xD3D2FF, 0xE8C8FF,
-    0xFBC2FF, 0xFEC4EA, 0xFECCC5, 0xF7D8A5, 0xE4E594, 0xCFEF96, 0xBDF4AB, 0xB3F3CC, 0xB5EBF2, 0xB8B8B8, 0x000000, 0x000000,
-};
+#define PAL NES_PALETTE
 
 static uint32_t screen[SCREEN_W * SCREEN_H];
 static uint8_t idx[SCREEN_W * SCREEN_H];
@@ -727,6 +722,30 @@ static const MenuKeys menu_keys = {keys_name, keys_default};
 
 /* The picture of the game: with the CRT look, or stretched by crt.c with a sharp bilinear filter (without Integer scaling, the window is rarely a whole multiple of 256x240,
  * and the window's own stretch gives pixels that are 4 or 5 wide at random: lines), or by the window itself when it is a whole multiple. The picture of the game, plain or with the CRT look (drawn by the processor at the size of the window, with the proportions kept). */
+static int view3d_on; /* key V: the 3D view (view3d.c), display only */
+
+/* The 3D view, at the size of the window but no larger than 960 pixels wide (software rendering). */
+static void present_view3d(Game *g) {
+    static uint32_t *buf;
+    static int bw, bh;
+    int w, h;
+    platform_window_size(&w, &h);
+    if (w > 960) {
+        h = h * 960 / w;
+        w = 960;
+    }
+    if (w != bw || h != bh || !buf) {
+        free(buf);
+        buf = (uint32_t *)malloc((size_t)w * (size_t)h * sizeof *buf);
+        bw = w;
+        bh = h;
+    }
+    if (buf) {
+        view3d_render(g, NES_PALETTE, buf, w, h);
+        platform_present_hd(buf, w, h);
+    }
+}
+
 static void present_game(void) {
     static uint32_t *crt_buf;
     static int crt_w, crt_h, crt_div = 1, calm;
@@ -817,7 +836,11 @@ static void run_game_frame(Game *g, int audio) {
     if (opt_get(OPT_SHOW_FPS)) {
         count_fps();
     }
-    present_game();
+    if (view3d_on) {
+        present_view3d(g);
+    } else {
+        present_game();
+    }
     frame_parts(t_b - t_a, t_d - t_c, now_ms() - t_d);
     if ((int)g->frame / 60 != last_title_frame && g->frame % 60 == 0) {
         char t[240];
@@ -1116,6 +1139,20 @@ int main(int argc, char **argv) {
             large_view_set_enabled(!large_view_enabled());
             platform_set_title(large_view_enabled() ? "TMNT (Europe) - port C | LARGE VIEW (L to switch off)"
                                                     : "TMNT (Europe) - port C | top of the screen as on the NES (L for the large view)");
+        }
+        if (view3d_on) { /* dragging with the mouse turns the camera */
+            static int from_x = -1, from_y;
+            int x, y, clicked, down;
+            platform_mouse(&x, &y, &clicked, &down);
+            if (down && x >= 0 && from_x >= 0) {
+                view3d_drag(x - from_x, y - from_y);
+            }
+            from_x = down ? x : -1;
+            from_y = y;
+        }
+        if (ev.view3d) {
+            view3d_on = !view3d_on;
+            platform_set_title(view3d_on ? "TMNT (Europe) - port C | 3D VIEW (V to switch off)" : "TMNT (Europe) - port C | 3D view off (V to switch on)");
         }
         if (ev.flicker) { /* all the sprites of a line are drawn, not only 8 (display only) */
             ppu_set_sprite_limit(ppu_sprite_limit() > 8 ? 8 : 64);

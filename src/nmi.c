@@ -4,6 +4,7 @@
 #include "nmi.h"
 #include "sound.h"
 #include "title.h"
+#include "view3d.h"
 
 #define Tmp4_ (Tmp0 + 4)
 #define Tmp5_ (Tmp0 + 5)
@@ -155,6 +156,7 @@ static void draw_metasprite(Game *g) /* $C0C3 DrawMetasprite */
     uint8_t count = ms_byte(g, p);
     y++;
     M(Tmp6_) = count;
+    view3d_entity_at(x, M(Tmp3_), M(Tmp2_));
     uint8_t ox = M(TmpB);
     for (unsigned iterations = 0;; iterations++) {
         LOOP_GUARD(iterations)
@@ -162,6 +164,7 @@ static void draw_metasprite(Game *g) /* $C0C3 DrawMetasprite */
         int c1 = a >= 0x80;
         int c2 = a & 1; /* bit 0: "same attribute as the previous sprite" */
         a = (uint8_t)((c1 << 7) | (a >> 1));
+        view3d_sprite_owner(ox / 4, M(EntType + x) == 0x12 ? VIEW3D_HUD : x); /* type $12: the counter of the streets, fixed on the screen */
         OAM(ox) = (uint8_t)(a + M(Tmp2_));
         OAM(ox)--;
         OAM(ox + 1) = ms_byte(g, (uint16_t)(p + y++));
@@ -210,6 +213,7 @@ static void hud_countdown_sprites(Game *g) /* $C190: countdown bar ($3C != 0) */
     uint8_t ycur = 0xC1, x = 0;
     M(Tmp16) = ycur; /* $C196 */
     do {
+        view3d_sprite_owner(x / 4, VIEW3D_MASK);
         OAM(x) = ycur;
         OAM(x + 1) = 0x0F;
         OAM(x + 2) = 0x03;
@@ -232,6 +236,7 @@ static void status_run(Game *g, uint8_t tile, uint8_t y) {
     M(Tmp11) = tile;
     for (unsigned iterations = 0;; iterations++) {
         LOOP_GUARD(iterations)
+        view3d_sprite_owner(x / 4, VIEW3D_HUD);
         OAM(x) = 0xD0;
         OAM(x + 1) = M(Tmp11);
         OAM(x + 2) = 0x03;
@@ -406,6 +411,7 @@ void nmi_frame(Game *g) /* $C3CE NMI_RunFrame (without the sound) */
     M(NmiReentryFlag) = 0; /* $C3CE: NMI clears the re-entry flag */
     g->frame_vram_bytes = g->frame_lag_updates = 0;
     memcpy(g->ppu.oam, &g->ram[OamBuffer], 256); /* OAM DMA */
+    view3d_oam_dma();
     blank_ppu(g);
     flush_ppu_buffer(g);
     uint8_t mask = M(PpuMaskShadow);

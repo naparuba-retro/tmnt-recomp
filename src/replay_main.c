@@ -29,6 +29,7 @@
 #include "platform.h"
 #include "hitbox_view.h"
 #include "large_view.h"
+#include "view3d.h"
 #include "player/scroll.h"
 #include "fixes.h"
 #include "enemy.h"
@@ -334,6 +335,19 @@ static FILE *create_output(const char *dir, const char *name_fmt, unsigned frame
     return f;
 }
 
+/* tests only: the 3D view of the picture, 768x720, raw 0xRRGGBB words, into <dir>/v<frame>.raw. */
+static void write_view3d(Game *g, const char *dir) {
+    static uint32_t out[768 * 720];
+    char name[512];
+    snprintf(name, sizeof name, "%s/v%05u.raw", dir, g->frame);
+    view3d_render(g, NES_PALETTE, out, 768, 720);
+    FILE *f = fopen(name, "wb");
+    if (f) {
+        fwrite(out, sizeof out, 1, f);
+        fclose(f);
+    }
+}
+
 static void dump_outputs(Replay *r) {
     Game *g = r->g;
     const char *dir = r->dir;
@@ -410,6 +424,9 @@ static void dump_outputs(Replay *r) {
             large_view_prepare(g);
         }
         ppu_render(g, r->picture);
+        if (getenv("TMNT_VIEW3D")) {
+            write_view3d(g, dir);
+        }
         FILE *f = create_output(dir, "%s/p%05u.pix", g->frame);
         if (f) {
             fwrite(r->picture, 1, sizeof r->picture, f);

@@ -244,6 +244,15 @@ static int sprite0_hit_line(Game *g, const uint8_t *bg_c) {
     return hit;
 }
 
+static uint8_t *layer_bg, *layer_planes;
+static const uint8_t *layer_plane_of;
+
+void ppu_set_layers(uint8_t *background, uint8_t *planes, const uint8_t *plane_of_slot) {
+    layer_bg = background;
+    layer_planes = planes;
+    layer_plane_of = plane_of_slot;
+}
+
 static int sprite_limit = 8; /* sprites per line: 8 on the NES */
 
 void ppu_set_sprite_limit(int per_line) {
@@ -292,7 +301,7 @@ static void draw_sprites(Game *g, uint8_t *out, const uint8_t *bg_c) {
             uint8_t lo = chr_byte(g, hi_table, a), hb = chr_byte(g, hi_table, (uint16_t)(a + 8));
             for (int i = 0; i < 8; i++) {
                 int x = sx + i;
-                if (x > 255 || done[x] || (x < 8 && !(p->mask & 4) && !line_edges[y])) {
+                if (x > 255 || (done[x] && !layer_planes) || (x < 8 && !(p->mask & 4) && !line_edges[y])) {
                     continue;
                 }
                 int bit = (attr & 0x40) ? i : 7 - i;
@@ -300,11 +309,21 @@ static void draw_sprites(Game *g, uint8_t *out, const uint8_t *bg_c) {
                 if (!c) {
                     continue;
                 }
+                int covered = done[x];
                 done[x] = 1; /* the first opaque sprite wins */
                 if ((attr & 0x20) && bg_c[y * 256 + x]) {
                     continue;
                 }
-                out[y * 256 + x] = p->pal[0x10 + (attr & 3) * 4 + c] & 0x3F;
+                uint8_t colour = p->pal[0x10 + (attr & 3) * 4 + c] & 0x3F;
+                if (!covered) {
+                    out[y * 256 + x] = colour;
+                }
+                if (layer_planes) {
+                    uint8_t *q = &layer_planes[(size_t)layer_plane_of[s] * 256 * 240 + (size_t)(y * 256 + x)];
+                    if (*q == 0xFF) {
+                        *q = colour;
+                    }
+                }
             }
         }
     }
@@ -315,7 +334,11 @@ void ppu_render(Game *g, uint8_t *out) {
     int show_bg = p->mask & 0x08, show_spr = p->mask & 0x10;
     uint8_t backdrop = p->pal[0] & 0x3F;
     memset(out, backdrop, 256 * 240);
+    if (layer_bg) {
+        memset(layer_bg, backdrop, 256 * 240);
+    }
     if (!show_bg && !show_spr) {
+        last_split_line = 240;
         return; /* display off: backdrop colour */
     }
 
@@ -344,6 +367,9 @@ void ppu_render(Game *g, uint8_t *out) {
             memset(out + (hit + 1) * 256, backdrop, (size_t)(240 - (hit + 1)) * 256);
             draw_background(g, out, bg_c, hit + 1, p->split_v, p->split_x);
         }
+    }
+    if (layer_bg) {
+        memcpy(layer_bg, out, 256 * 240);
     }
     if (show_spr) {
         draw_sprites(g, out, bg_c);
