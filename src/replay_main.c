@@ -391,6 +391,13 @@ static void write_view3d(Game *g, const char *dir, const uint8_t *picture) {
             }
             timespec_get(&b, TIME_UTC);
             fprintf(stderr, "view3d_render 768x720: %.1f ms\n", ((double)(b.tv_sec - a.tv_sec) * 1e3 + (double)(b.tv_nsec - a.tv_nsec) / 1e6) / 50.0);
+            static uint32_t deck[960 * 600]; /* what the game draws on the 1280x800 screen of a Steam Deck */
+            timespec_get(&a, TIME_UTC);
+            for (int i = 0; i < 50; i++) {
+                view3d_render(g, NES_PALETTE, shown, NULL, NULL, deck, 960, 600);
+            }
+            timespec_get(&b, TIME_UTC);
+            fprintf(stderr, "view3d_render 960x600: %.1f ms\n", ((double)(b.tv_sec - a.tv_sec) * 1e3 + (double)(b.tv_nsec - a.tv_nsec) / 1e6) / 50.0);
         }
         crt_overlay(tube, 768, 720, out, 768, 720, &p);
         char name[512];

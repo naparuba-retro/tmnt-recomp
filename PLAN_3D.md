@@ -85,12 +85,15 @@ Taille relative : P (petite), M (moyenne), G (grande).
 
 **Terminé quand** chaque type de scène a été regardé, avec une image de référence.
 
-### Phase 4 — Vitesse et moteur de rendu (M)
-- Mesurer sur la machine la plus faible visée (Steam Deck).
-- D'abord répartir le calcul par bandes avec `parallel.c`.
-- Si cela ne suffit pas, passer au GPU (SDL2 + OpenGL sur les deux systèmes). C'est la seule étape qui ajoute une dépendance sous Windows.
+### Phase 4 — Vitesse et moteur de rendu (M) — faite, sauf un cas
+- Mesurer sur la machine la plus faible visée (Steam Deck). Fait : 16 ms par image 3D au départ, environ 6 ms maintenant.
+- D'abord répartir le calcul par bandes avec `parallel.c`. Fait, sans changer un pixel (aussi le halo du filtre CRT, et les fils prennent la tranche suivante dès qu'ils ont fini).
+- Si cela ne suffit pas, passer au GPU (SDL2 + OpenGL sur les deux systèmes). C'est la seule étape qui ajoute une dépendance sous Windows. Pas fait.
 
 **Terminé quand** la 3D tient 60 images par seconde à la taille de la fenêtre.
+
+Sur le Deck (voir `TECHNICAL.md`) : 60 images/s en 3D seule ou avec le CRT, 59,7 avec l'atmosphère, **57 à 58 avec l'atmosphère et le CRT ensemble**. Pistes pour ce
+dernier cas : un filtre CRT en demi-résolution quand il est trop lent (comme en 2D), une vue 3D plus petite sous le CRT, ou le GPU.
 
 ### Phase 5 — Voir plus loin que l'écran NES (M) — faite, à essayer en jouant
 - Dessiner le décor autour de l'écran avec la méthode de `large_view.c` (le dessin du jeu rejoué sur une copie).

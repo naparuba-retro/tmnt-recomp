@@ -87,7 +87,21 @@ the game: the replays and the 2D pictures are the same with it. Everything it sh
   map is not what the picture shows (the arena of the Technodrome), only the screen is drawn. There are no enemies out there: the game has none.
 - **Camera.** `view3d`, `view3d_tilt`, `view3d_turn` and `view3d_zoom` in `tmnt.ini` (0 to 100, 50 = the normal view). Nearer than 50, the zoom follows the turtle.
 
-Cost: about 12 ms per picture at 768x720 on the machine it was written on; it has not been measured on a Steam Deck. The pictures can be written by the replay tool
+**Threads.** The triangles are queued, then filled on the threads of `parallel.c`: each has its own lines of the picture and takes the triangles in order, so the
+picture is the one of a single thread. The textures, the surroundings and the clearing of the buffers are shared out by lines too.
+
+**Cost on a Steam Deck** (1280x800 screen, so a 960x600 view; game mode, on battery): about 6 ms per 3D picture when measured flat out. In the game at its normal
+pace the processor runs slower between two pictures. On the first two minutes of the reference game:
+
+| Settings | Images per second | Work per picture |
+|---|---|---|
+| 2D, atmosphere and CRT | 60.0 | 5.6 ms |
+| 3D | 60.0 | 8.2 ms |
+| 3D and CRT | 60.0 | 11.5 ms |
+| 3D and atmosphere | 59.7 | 11.6 ms |
+| 3D, atmosphere and CRT | 57 to 58 (54.6 in the worst 10 s) | 14.6 to 14.9 ms |
+
+The pictures can be written by the replay tool
 (`TMNT_VIEW3D=1`, with `TMNT_VIEW3D_FX`, `TMNT_VIEW3D_CRT`, `TMNT_VIEW3D_TIME`, `TMNT_VIEW3D_CAM=tilt,turn,zoom`, `TMNT_VIEW3D_FOLD`, `TMNT_HITBOX`).
 
 ## Tests

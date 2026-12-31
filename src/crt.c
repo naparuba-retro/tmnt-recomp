@@ -164,32 +164,48 @@ static void rebuild(int w, int h, const CrtParams *p) {
 }
 
 /* The glow: a box blur of the picture (radius 3), added back a little. */
+/* The mean of the 7 pixels around each one, along the rows then down the columns: a sum that slides (the next one is added, the last one leaves), the edge pixels
+ * standing for those beyond the picture. */
+enum {
+    GLOW = 3
+};
+
+static void glow_rows(int first, int last) {
+    for (int y = first; y < last; y++) {
+        const uint16_t *in = &lin[(size_t)y * SW * 3];
+        uint16_t *out = &tmp[(size_t)y * SW * 3];
+        for (int c = 0; c < 3; c++) {
+            int sum = 0;
+            for (int k = -GLOW; k <= GLOW; k++) {
+                sum += in[clampi(k, 0, SW - 1) * 3 + c];
+            }
+            for (int x = 0; x < SW; x++) {
+                out[x * 3 + c] = (uint16_t)(sum / (2 * GLOW + 1));
+                sum += in[clampi(x + GLOW + 1, 0, SW - 1) * 3 + c] - in[clampi(x - GLOW, 0, SW - 1) * 3 + c];
+            }
+        }
+    }
+}
+
+static void glow_columns(int first, int last) {
+    for (int x = first; x < last; x++) {
+        for (int c = 0; c < 3; c++) {
+            size_t at = (size_t)x * 3 + (size_t)c;
+            int sum = 0;
+            for (int k = -GLOW; k <= GLOW; k++) {
+                sum += tmp[(size_t)clampi(k, 0, SH - 1) * SW * 3 + at];
+            }
+            for (int y = 0; y < SH; y++) {
+                glow[(size_t)y * SW * 3 + at] = (uint16_t)(sum / (2 * GLOW + 1));
+                sum += tmp[(size_t)clampi(y + GLOW + 1, 0, SH - 1) * SW * 3 + at] - tmp[(size_t)clampi(y - GLOW, 0, SH - 1) * SW * 3 + at];
+            }
+        }
+    }
+}
+
 static void add_glow(void) {
-    enum {
-        R = 3
-    };
-    for (int y = 0; y < SH; y++) {
-        for (int x = 0; x < SW; x++) {
-            for (int c = 0; c < 3; c++) {
-                int sum = 0;
-                for (int k = -R; k <= R; k++) {
-                    sum += lin[((size_t)y * SW + (size_t)clampi(x + k, 0, SW - 1)) * 3 + (size_t)c];
-                }
-                tmp[((size_t)y * SW + (size_t)x) * 3 + (size_t)c] = (uint16_t)(sum / (2 * R + 1));
-            }
-        }
-    }
-    for (int y = 0; y < SH; y++) {
-        for (int x = 0; x < SW; x++) {
-            for (int c = 0; c < 3; c++) {
-                int sum = 0;
-                for (int k = -R; k <= R; k++) {
-                    sum += tmp[((size_t)clampi(y + k, 0, SH - 1) * SW + (size_t)x) * 3 + (size_t)c];
-                }
-                glow[((size_t)y * SW + (size_t)x) * 3 + (size_t)c] = (uint16_t)(sum / (2 * R + 1));
-            }
-        }
-    }
+    parallel_rows(glow_rows, SH);
+    parallel_rows(glow_columns, SW);
     for (int i = 0; i < SH * SW * 3; i++) {
         lin[i] = (uint16_t)(lin[i] + ((glow[i] * BLOOM) >> 8));
     }
