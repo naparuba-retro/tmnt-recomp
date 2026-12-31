@@ -7,7 +7,9 @@
 #include "game.h"
 #include "large_view.h"
 #include "player/tiles.h"
+#include "rom.h"
 #include "view3d.h"
+#include "view3d_table.h"
 
 const uint32_t NES_PALETTE[64] = {
     0x666666, 0x002A88, 0x1412A7, 0x3B00A4, 0x5C007E, 0x6E0040, 0x6C0600, 0x561D00, 0x333500, 0x0B4800, 0x005200, 0x004F08, 0x00404D,
@@ -28,6 +30,7 @@ const uint32_t NES_PALETTE[64] = {
 #define WALL_HEIGHT 14.0f
 #define WATER_DEPTH (-5.0f)
 #define CELL 8
+#define BLOCK_BASE 4096 /* R.block holds the north edge of what is raised, plus this: it can be above the picture */
 #define CLEAR_LAYER 0xFF
 #define CROP 8              /* the 8 pixels at each side are hidden by the game, but not in the large view */
 #define NOTHING 0xFFFFFFFFu /* a texel that is not drawn */
@@ -344,7 +347,7 @@ static void draw_scene(const Relief *r, const uint32_t *bg) {
         for (int i = 0; i < r->cols; i++) {
             float x0 = (float)r->left[i], x1 = (float)r->left[i + 1], y0 = (float)r->top[j], y1 = (float)r->top[j + 1];
             float z = r->h[j][i];
-            R.block_north = z > 0.0f ? r->top[j] + 1 : 0;
+            R.block_north = z > 0.0f ? r->top[j] + BLOCK_BASE + 1 : 0;
             int rect[4] = {r->left[i], r->top[j], r->left[i + 1], r->top[j + 1]};
             Vertex top[4] = {{x0, y0, z, x0, y0}, {x1, y0, z, x1, y0}, {x1, y1, z, x1, y1}, {x0, y1, z, x0, y1}};
             quad(top, bg, rect, 256, MODE_OPAQUE);
@@ -397,6 +400,231 @@ static void draw_room(const Relief *r, const uint32_t *bg, int rows) {
             }
         }
     }
+}
+
+/* The streets with a table of shapes (view3d_table.c). The relief is built from the map, column by column of 8 pixels, further up and down than the picture,
+ * so that the height of a building (from its facade) does not change when it enters or leaves the screen. */
+#define STREET_COLS 36
+#define STREET_ROWS 96 /* 8 pixel rows: the picture and 32 more above and below */
+
+typedef struct {
+    int first, roof_end, end; /* rows: the roof from `first`, the facade from `roof_end` to `end` (any other shape: roof_end = end) */
+    char shape;
+    float h;
+} Segment;
+
+static struct {
+    int cols, rows; /* columns (one more on each side than the picture) and rows */
+    int left, top;  /* the place of the column 0 and of the row 0 on the picture */
+    int shown;      /* lines of the playfield on the picture */
+    Segment seg[STREET_COLS][STREET_ROWS];
+    int count[STREET_COLS];
+    float h[STREET_COLS][STREET_ROWS];
+} S;
+
+/* A byte of the map data: the maps are in the fixed bank, the cells of the blocks in the bank 1. Read from the ROM, whatever bank is paged. */
+static uint8_t map_byte(Game *g, uint16_t address) {
+    return rom_prg(g->rom, address >= 0xC000 ? 7 : B1, address);
+}
+
+/* The shape at the pixel (x, y) of the map of the street: from the table when it has the cell, from the collision map otherwise. */
+static char shape_at(Game *g, int area, int x, int y) {
+    uint16_t map = ptr(g, 0x49), cells = (uint16_t)(M(TileDefPtrLo) | M(TileDefPtrHi) << 8);
+    int w = map_byte(g, map), h = map_byte(g, (uint16_t)(map + 1));
+    if (x < 0 || y < 0 || x / 256 >= w || y / 256 >= h) {
+        return '.';
+    }
+    int block = map_byte(g, (uint16_t)(map + 2 + (y / 256) * w + x / 256));
+    block = block == 0xFF ? 0 : block;
+    uint8_t cell = map_byte(g, (uint16_t)(cells + block * 64 + ((y & 255) >> 5) * 8 + ((x & 255) >> 5)));
+    const char *shapes = view3d_table_cell(area, cell);
+    return shapes ? shapes[((y & 31) >> 3) * 4 + ((x & 31) >> 3)] : '.';
+}
+
+static float shape_height(char shape) {
+    return shape == 'W' ? WATER_DEPTH : shape == 'H' ? WATER_DEPTH - 3.0f : shape == 'T' ? 10.0f : shape == 'L' ? 6.0f : shape == 'B' ? 16.0f : 0.0f;
+}
+
+static void build_street(Game *g, const int cam[2], int rows) {
+    int area = M(AreaNumber), scale = view3d_table_scale(area), highest = view3d_table_max(area);
+    int first_col = (cam[0] + crop) / CELL - 1, first_row = (cam[1] - SCROLL_DOWN) / CELL - 32;
+    S.cols = (cam[0] + 256 - crop + CELL - 1) / CELL + 1 - first_col;
+    S.cols = S.cols > STREET_COLS ? STREET_COLS : S.cols;
+    S.rows = STREET_ROWS;
+    S.left = first_col * CELL - cam[0];
+    S.top = first_row * CELL - cam[1] + SCROLL_DOWN;
+    S.shown = rows;
+    for (int i = 0; i < S.cols; i++) {
+        char shape[STREET_ROWS];
+        for (int j = 0; j < S.rows; j++) {
+            shape[j] = shape_at(g, area, (first_col + i) * CELL, (first_row + j) * CELL);
+        }
+        int n = 0;
+        for (int j = 0; j < S.rows; n++) {
+            Segment *s = &S.seg[i][n];
+            s->first = j;
+            if (shape[j] == 'R' || shape[j] == 'F') { /* a building: its roof, then its facade */
+                s->shape = 'R';
+                while (j < S.rows && shape[j] == 'R') {
+                    j++;
+                }
+                s->roof_end = j;
+                while (j < S.rows && shape[j] == 'F') {
+                    j++;
+                }
+                s->end = j;
+                s->h = fminf((float)((j - s->roof_end) * CELL * scale) / 100.0f, (float)highest); /* 0: no facade here */
+            } else {
+                s->shape = shape[j];
+                while (j < S.rows && shape[j] == s->shape) {
+                    j++;
+                }
+                s->roof_end = s->end = j;
+                s->h = shape_height(s->shape);
+            }
+        }
+        S.count[i] = n;
+    }
+    /* a roof without a facade in its column has the height of the building beside it */
+    for (int pass = 0; pass < 3; pass++) {
+        for (int i = 0; i < S.cols; i++) {
+            for (int k = 0; k < S.count[i]; k++) {
+                Segment *s = &S.seg[i][k];
+                if (s->shape != 'R' || s->h > 0.0f) {
+                    continue;
+                }
+                for (int side = -1; side <= 1; side += 2) {
+                    if (i + side < 0 || i + side >= S.cols) {
+                        continue;
+                    }
+                    for (int m = 0; m < S.count[i + side]; m++) {
+                        const Segment *o = &S.seg[i + side][m];
+                        if (o->shape == 'R' && o->first < s->end && o->end > s->first) {
+                            s->h = fmaxf(s->h, o->h);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (int i = 0; i < S.cols; i++) {
+        for (int k = 0; k < S.count[i]; k++) {
+            Segment *s = &S.seg[i][k];
+            if (s->shape == 'R' && s->h <= 0.0f) {
+                s->h = fminf(32.0f * (float)scale / 100.0f, (float)highest);
+            }
+            for (int j = s->first; j < s->end; j++) {
+                S.h[i][j] = s->h;
+            }
+        }
+    }
+}
+
+/* The rectangle of the picture that a face may read: the columns x0 to x1, the rows t0 to t1. */
+static void texture_rect(int rect[4], float x0, float x1, float t0, float t1) {
+    int a = (int)floorf(fminf(t0, t1)), b = (int)ceilf(fmaxf(t0, t1));
+    a = a < 0 ? 0 : a > 239 ? 239 : a;
+    b = b > 240 ? 240 : b <= a ? a + 1 : b;
+    rect[0] = (int)x0;
+    rect[1] = a;
+    rect[2] = (int)x1;
+    rect[3] = b;
+}
+
+/* A flat face at the height z over the rows g0 to g1 of the ground, with the rows t0 to t1 of the picture, cut at the edges of the playfield. */
+static void flat_face(const uint32_t *bg, float x0, float x1, float g0, float g1, float z, float t0, float t1, int shade) {
+    float a = fmaxf(g0, 0.0f), b = fminf(g1, (float)S.shown);
+    if (b <= a) {
+        return;
+    }
+    float ta = t0 + (a - g0) / (g1 - g0) * (t1 - t0), tb = t0 + (b - g0) / (g1 - g0) * (t1 - t0);
+    int rect[4];
+    texture_rect(rect, x0, x1, ta, tb);
+    Vertex q[4] = {{x0, a, z, x0, ta}, {x1, a, z, x1, ta}, {x1, b, z, x1, tb}, {x0, b, z, x0, tb}};
+    quad(q, bg, rect, shade, MODE_OPAQUE);
+}
+
+/* An upright face across, at the row g of the ground, from the height za down to zb. */
+static void front_face(const uint32_t *bg, float x0, float x1, float g, float za, float zb, float t0, float t1, int shade) {
+    int rect[4];
+    texture_rect(rect, x0, x1, t0, t1);
+    Vertex q[4] = {{x0, g, za, x0, t0}, {x1, g, za, x1, t0}, {x1, g, zb, x1, t1}, {x0, g, zb, x0, t1}};
+    quad(q, bg, rect, shade, MODE_OPAQUE);
+}
+
+/* An upright face along the depth, at x, over the rows g0 to g1: the columns u0 to u1 of the picture run along it. */
+static void side_face(const uint32_t *bg, float x, float g0, float g1, float za, float zb, float u0, float u1, float t0, float t1) {
+    float a = fmaxf(g0, 0.0f), b = fminf(g1, (float)S.shown);
+    if (b <= a) {
+        return;
+    }
+    int rect[4];
+    texture_rect(rect, u0, u1, t0, t1);
+    Vertex q[4] = {{x, a, za, u0, t0}, {x, b, za, u1, t0}, {x, b, zb, u1, t1}, {x, a, zb, u0, t1}};
+    quad(q, bg, rect, 125, MODE_OPAQUE);
+}
+
+static void draw_street(const uint32_t *bg) {
+    float low = (float)crop, high = 256.0f - (float)crop;
+    for (int i = 0; i < S.cols; i++) {
+        float x0 = fmaxf((float)(S.left + i * CELL), low), x1 = fminf((float)(S.left + (i + 1) * CELL), high);
+        if (x1 <= x0) {
+            continue;
+        }
+        for (int k = 0; k < S.count[i]; k++) {
+            const Segment *s = &S.seg[i][k];
+            float y0 = (float)(S.top + s->first * CELL), y1 = (float)(S.top + s->roof_end * CELL), y2 = (float)(S.top + s->end * CELL);
+            float z = s->h, facade = y2 - y1, south = s->end < S.rows ? S.h[i][s->end] : z;
+            int building = s->shape == 'R';
+            if (y2 <= 0.0f || y0 >= (float)S.shown) {
+                continue;
+            }
+            R.block_north = z > 0.0f ? (int)y0 + BLOCK_BASE + 1 : 0;
+            if (!building) {
+                flat_face(bg, x0, x1, y0, y2, z, y0, y2, s->shape == 'H' ? 150 : 256);
+            } else if (y1 <= y0) { /* a wall without a roof: its top is the first line of the facade */
+                flat_face(bg, x0, x1, y0, y2, z, y1, y1 + 1.0f, 256);
+            } else { /* the roof covers the facade too: drawn out over the whole footprint */
+                flat_face(bg, x0, x1, y0, y2, z, y0, y1, 256);
+            }
+            /* the facade, upright at the south edge */
+            float t0 = building && facade > 0.0f ? y1 : y2 - CELL, t1 = y2;
+            if (y2 > (float)S.shown) { /* cut by the bottom of the picture: closed by what shows of its facade, or by a dark face */
+                if (z > 0.0f && building && facade > 0.0f && y1 <= (float)S.shown - 4.0f) {
+                    front_face(bg, x0, x1, (float)S.shown, z, 0.0f, y1, (float)S.shown, 230);
+                } else if (z > 0.0f) {
+                    front_face(bg, x0, x1, (float)S.shown, z, 0.0f, (float)S.shown - 2.0f, (float)S.shown - 1.0f, 90);
+                }
+            } else if (z > south) {
+                float part = z > 0.0f && building ? (z - south) / z : 1.0f;
+                front_face(bg, x0, x1, y2, z, south, t0, t0 + (t1 - t0) * part, building && facade > 0.0f ? 230 : 165);
+            }
+            /* the sides, where what stands beside is lower */
+            for (int side = -1; side <= 1; side += 2) {
+                if (i + side < 0 || i + side >= S.cols) {
+                    continue;
+                }
+                float x = side < 0 ? x0 : x1;
+                for (int j = s->first; j < s->end; j++) {
+                    float other = S.h[i + side][j], g0 = (float)(S.top + j * CELL), g1 = g0 + CELL;
+                    if (z <= other) {
+                        continue;
+                    }
+                    if (building && facade > 0.0f && z > 0.0f) { /* the floors of the facade go on round the corner */
+                        side_face(bg, x, g0, g1, z, other, x0, x1, y1, y1 + facade * (z - other) / z);
+                    } else {
+                        side_face(bg, x, g0, g1, z, other, x0, x1, g0, g1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* The height of the ground under a sprite in a street with a table: only the water takes it down. `x` and `y` are on the picture. */
+static float street_ground(float x, float y) {
+    int i = ((int)x - S.left) / CELL, j = ((int)y - S.top) / CELL;
+    return i < 0 || i >= S.cols || j < 0 || j >= S.rows ? 0.0f : fminf(S.h[i][j], 0.0f);
 }
 
 static void shadow(float x, float y, float z, float wide, float deep) {
@@ -494,7 +722,7 @@ static void draw_words(const uint32_t *shown, const uint32_t *words, int rows, i
 /* Sprites: all those of an entity stand on their lowest line. In the streets they face the camera, on the ground where the game has the entity. In a room
  * they are cut-outs half way between the back wall and the front of the platforms. The game never hides a sprite behind the scenery (where it does, the
  * pixels are not in the plane), so the relief does not either: the shadows lie on it, then the depths are cleared and the sprites only hide one another. */
-static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int room) {
+static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int room, int table) {
     for (int pass = 0; pass < 2; pass++) {
         if (pass == 1) {
             memset(R.depth, 0, (size_t)R.w * (size_t)R.h * sizeof *R.depth);
@@ -506,11 +734,13 @@ static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int 
                 continue;
             }
             /* seen from the side the sprites are over everything; from above a building that starts south of the feet hides them */
-            R.hidden_from = room ? INT16_MAX : rect[3] - 4;
+            R.hidden_from = room ? INT16_MAX : rect[3] - 4 + BLOCK_BASE;
             float x0 = (float)rect[0], x1 = (float)rect[2], foot = (float)rect[3], tall = (float)(rect[3] - rect[1]), mid = (x0 + x1) * 0.5f;
             float wide = fminf((x1 - x0) * 0.5f, 16.0f), half = (x1 - x0) * 0.5f;
             float at = -ROOM_DEPTH * 0.5f, low = (float)rows - foot;
-            float ground = room ? 0.0f : ground_at(r, on_screen.x[e], on_screen.y[e] + SCROLL_DOWN);
+            float ground = room    ? 0.0f
+                           : table ? street_ground((float)on_screen.x[e], (float)(on_screen.y[e] + SCROLL_DOWN))
+                                   : ground_at(r, on_screen.x[e], on_screen.y[e] + SCROLL_DOWN);
             if (pass == 0 && !room) {
                 shadow(mid, foot, ground + 0.3f, wide, wide * 0.4f);
             } else if (pass == 0) {
@@ -593,7 +823,7 @@ void view3d_render(Game *g, const uint32_t *palette, const uint32_t *shown, cons
         }
         shown = plain;
     }
-    if (M(GameMode) != 4 || M(StageState) != 6) { /* not in a level (title, information screen, cut scene): shown flat */
+    if (M(GameMode) != 4 || M(StageState) != 6 || M(PauseFlag)) { /* not in a level (title, information screen, cut scene): shown flat */
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int p = (y * 240 / h) * 256 + x * 256 / w;
@@ -625,18 +855,29 @@ void view3d_render(Game *g, const uint32_t *palette, const uint32_t *shown, cons
     R.h = view;
     R.room = M(SideViewFlag) != 0;
     build_textures(picture, bg, planes, shown, rows);
-    build_relief(g, bg, rows, &relief);
+    int table = !R.room && view3d_table_scale(M(AreaNumber)) > 0;
+    if (!table) {
+        build_relief(g, bg, rows, &relief);
+    }
     if (R.room) {
         float low[3] = {(float)crop, -ROOM_DEPTH, 0}, high[3] = {256.0f - (float)crop, 0, (float)rows};
         float swing = 128.0f * ROOM_FOLLOW, turn = clamped(((float)on_screen.x[0] - 128.0f) * ROOM_FOLLOW, -swing, swing);
         frame_box(low, high, room_yaw, swing, turn, room_pitch);
         draw_room(&relief, T.bg, rows);
     } else {
-        float low[3] = {(float)crop, 0, WATER_DEPTH}, high[3] = {256.0f - (float)crop, (float)rows, WALL_HEIGHT};
+        float top = table ? (float)view3d_table_max(M(AreaNumber)) : WALL_HEIGHT;
+        float low[3] = {(float)crop, 0, WATER_DEPTH}, high[3] = {256.0f - (float)crop, (float)rows, top};
         frame_box(low, high, street_yaw, 0.0f, 0.0f, street_pitch);
-        draw_scene(&relief, T.bg);
+        if (table) {
+            int cam[2];
+            picture_camera(g, cam);
+            build_street(g, cam, rows);
+            draw_street(T.bg);
+        } else {
+            draw_scene(&relief, T.bg);
+        }
     }
-    draw_entities(&relief, planes, rows, R.room);
+    draw_entities(&relief, planes, rows, R.room, table);
     if (R.room && front && probe_front(g, front, rows)) {
         draw_front(rows);
     }

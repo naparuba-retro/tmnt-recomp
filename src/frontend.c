@@ -14,6 +14,7 @@
 #include "large_view.h"
 #include "lighting_game.h"
 #include "view3d.h"
+#include "view3d_table.h"
 #include "vines.h"
 #include "smoke.h"
 #include "cascades.h"
@@ -1178,6 +1179,11 @@ int main(int argc, char **argv) {
         }
         if (ev.view3d) {
             view3d_on = !view3d_on;
+            if (view3d_on) { /* read again each time: what the editor has just saved shows at once */
+                char data_dir[1200];
+                find_data_dir(data_dir, sizeof data_dir);
+                view3d_tables_load(data_dir);
+            }
             platform_set_title(view3d_on ? "TMNT (Europe) - port C | 3D VIEW (V to switch off)" : "TMNT (Europe) - port C | 3D view off (V to switch on)");
         }
         if (ev.flicker) { /* all the sprites of a line are drawn, not only 8 (display only) */

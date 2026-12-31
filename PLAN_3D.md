@@ -13,20 +13,20 @@ Jouer à tout le jeu dans une vue en relief, avec la même partie qu'en 2D. La t
 
 ## Où on en est
 
-Fait (commité sur la branche `3d`, non poussé) : le prototype, la phase 1 et le début de la phase 3 (les intérieurs en profondeur, avancés après le premier essai en jeu).
+Fait et commité sur la branche `3d` (non poussé) : le prototype, la phase 1, la phase 2 (les rues par tables) et le début de la phase 3 (les intérieurs en profondeur, avancés après le premier essai en jeu).
 
 Vérifié sur les parties enregistrées (`build/tmnt_input*.txt`) :
-- images 2D et trace du jeu identiques au code d'origine, avec et sans la 3D ;
-- environ 7,5 ms par image en 768x720 sur ce PC ;
+- images 2D et trace du jeu identiques avec et sans la 3D ;
+- environ 9 ms par image en 768x720 sur ce PC ;
 - formatage et `smoke_test.sh` ;
-- relief stable au défilement (mesuré en phase 1, environ 460 000 comparaisons) ;
-- images regardées : rues des niveaux 1, 2 et 3, un bâtiment du niveau 3.
+- images regardées : rues des niveaux 1 à 5 (début de chaque rue pour 2, 4 et 5 ; une plus longue portion pour 1 et 3), un bâtiment du niveau 4, vue élargie, repli sans table.
 
-Pas vérifié : la souris dans la fenêtre du jeu, la nage, la corde, la camionnette, les boss, la fin, les niveaux 4 à 6, la compilation Linux, le Steam Deck.
+Pas vérifié : la phase 2 jouée à la main, la souris dans la fenêtre du jeu, la nage, la corde, la camionnette, les boss, la fin, la compilation Linux, le Steam Deck.
 
 ## Ce que fait la vue
 
-- **Rues** : classe `$0C` = eau, abaissée ; classe `4` = mur, surélevé, sauf un bloc entièrement bleu (eau du niveau 2) ou entièrement noir (ombre).
+- **Rues** : chaque niveau a sa table `data/view3d_N.txt` (N de 1 à 5 ; le niveau 6 n'a pas de rue). Pour chaque case de 32×32 de la carte, elle dit ce qu'est chacun de ses 16 carrés de 8×8 : sol, eau, trou, toit, façade, arbre ou haie, muret ou barrière, bloc. Un bâtiment est un toit et la façade dessinée sous lui : la façade se dresse au bord sud, le toit couvre l'emprise des deux. Sa hauteur est un pourcentage de la longueur de la façade sur l'image (`scale`, 50) avec un maximum (`max`, 24). Une case sans ligne est plate ; un niveau sans table revient au relief tiré de la carte de collision. La table est relue à chaque passage en 3D.
+- **Éditeur** : `python tools/view3d_editor/run.py` (voir son `README.md`).
 - **Intérieurs** : mur du fond en retrait et assombri, blocs de classe `4` avancés, personnages à mi-profondeur. La caméra est placée à gauche (le proche est d'où l'on vient, le lointain vers la droite) et suit un peu le joueur.
 - **Personnages** : dans les rues, un bâtiment qui commence au sud de leurs pieds les cache ; ce qui est derrière eux ne les coupe jamais. Dans les intérieurs, ils restent par-dessus le décor.
 - **Premier plan** : les cascades et les lianes sont dessinées devant les personnages.
@@ -39,7 +39,9 @@ Pas vérifié : la souris dans la fenêtre du jeu, la nage, la corde, la camionn
 
 | Défaut | Cause | Phase |
 |---|---|---|
-| Tous les blocs ont la même hauteur | seule la carte de collision est lue | 2 |
+| Le mur du barrage (niveau 2) reste couché | il descend vers l'eau, la table ne sait que monter | 6 |
+| Un bâtiment dont la façade est sous le bas de l'écran finit par une tranche sombre | les textures viennent de l'image affichée | 5 |
+| Une tortue collée au nord d'un bâtiment n'en dépasse presque que la tête | le bâtiment la cache, comme demandé | à juger en jouant |
 | Les échelles restent au mur du fond, un peu décalées du personnage | elles ne sont pas solides | 3 |
 | Voir au-delà de l'écran NES | la vue élargie (L) s'arrête aux 256 pixels | 5 |
 
@@ -61,13 +63,13 @@ Taille relative : P (petite), M (moyenne), G (grande).
 
 **Terminé quand** un niveau de rue entier se rejoue sans tremblement ni objet mal dressé.
 
-### Phase 2 — Les rues (G)
-- Une table par niveau, `data/view3d_*.txt` : pour chaque bloc de la carte, une forme et une hauteur (sol, mur, façade dressée, arbre, eau, trou).
+### Phase 2 — Les rues (G) — faite, à essayer en jouant
+- Une table par niveau, `data/view3d_*.txt` : pour chaque case de la carte, la forme de ses carrés de 8×8 ; la hauteur se déduit de la façade, réglée par niveau.
 - Les façades dessinées de trois quarts se dressent à la verticale au lieu d'être couchées.
 - Un petit éditeur local pour remplir la table en cliquant sur les blocs, sur le modèle de `tools/spawn_editor/`.
 - Remplacer la détection de l'eau par la couleur par la table.
 
-**Terminé quand** les rues des six niveaux ont leur table et ont été jouées.
+**Terminé quand** les rues des cinq niveaux qui en ont ont leur table et ont été jouées.
 
 ### Phase 3 — Les vues de côté (G) — commencée : bâtiments et égouts
 - Seconde caméra : l'image devient un plan vertical, les plateformes et les murs sortent vers le joueur, le fond recule.

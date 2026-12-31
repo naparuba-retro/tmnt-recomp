@@ -30,6 +30,7 @@
 #include "hitbox_view.h"
 #include "large_view.h"
 #include "view3d.h"
+#include "view3d_table.h"
 #include "lighting_game.h"
 #include "cascades.h"
 #include "player/scroll.h"
@@ -343,6 +344,11 @@ static void front_effects(Game *g, uint32_t *picture) {
 }
 
 static void write_view3d(Game *g, const char *dir, const uint8_t *picture) {
+    static int loaded;
+    if (!loaded) { /* the tables of shapes of the streets: TMNT_VIEW3D_DATA, "data" by default */
+        loaded = 1;
+        view3d_tables_load(getenv("TMNT_VIEW3D_DATA") ? getenv("TMNT_VIEW3D_DATA") : "data");
+    }
     static uint32_t out[768 * 720], shown[256 * 240];
     for (int i = 0; i < 256 * 240; i++) {
         shown[i] = NES_PALETTE[picture[i] & 63];
