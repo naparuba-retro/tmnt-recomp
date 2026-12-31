@@ -56,7 +56,7 @@ Press **Esc** to open it (it also opens when the game starts). It works with the
 | **SOUND** | Volume and mute. |
 | **GRAPHICS** | Large view, no flicker, hitbox view, fullscreen, integer scaling, show FPS, and the CRT filter (scanlines, phosphor mask, curved screen). |
 | **CONTROLS** | Change the keyboard keys, see the game pad buttons. |
-| **3D VIEW** | Switch the 3D view on, and place its camera (tilt, turn, zoom). |
+| **3D VIEW** | Switch the 3D view on, place its camera (tilt, turn, zoom) and set the relief of the characters and the fog. |
 
 <p>
 <img src="images/menu_graphics.png" alt="The GRAPHICS page" width="49%">
@@ -106,10 +106,11 @@ Each fix and each balance option is explained, with its evidence, in [FIXES.md](
 ## 3D view
 
 Press **V** (or tick *3D view* on the 3D VIEW page of the menu) to see the game in relief: the buildings of the streets stand up, the platforms and walls of the
-indoor scenes come out of the background, the dam drops below its crest, and the scenery goes on around the screen of the console. Drag with the mouse to turn the
+indoor scenes come out of the background, and the scenery goes on around the screen of the console, into a fog that the enemies come out of (*Fog*, 0: none). Drag with the mouse to turn the
 camera. The picture unfolds from the 2D one, and folds back when you press V again.
 
-It is a way of looking at the same game: nothing of the game changes, and the characters keep their original pixels. The hit boxes (H), the atmosphere, the large view
+It is a way of looking at the same game: nothing of the game changes, and the characters keep their original pixels, stretched back like voxels as deep as
+*Character relief* sets (0: flat). The hit boxes (H), the atmosphere, the large view
 and the CRT filter work in it too. Titles, cutscenes, messages and the pause screen stay flat. It is drawn by the processor, and is heavier than the 2D view.
 
 ## Command line (optional)

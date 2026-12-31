@@ -761,7 +761,7 @@ static void draw_base(Ui *ui, const uint32_t *picture, float *scale) {
     static const OptId sound[] = {OPT_VOLUME, OPT_MUTE};
     static const OptId graphics[] = {OPT_LARGE_VIEW, OPT_NO_FLICKER, OPT_HITBOX_VIEW, OPT_FULLSCREEN, OPT_INTEGER_SCALE, OPT_SHOW_FPS,
                                      OPT_CRT,        OPT_CRT_SCAN,   OPT_CRT_MASK,    OPT_CRT_CURVE,  OPT_ATMOSPHERE};
-    static const OptId view3d[] = {OPT_VIEW3D, OPT_VIEW3D_TILT, OPT_VIEW3D_TURN, OPT_VIEW3D_ZOOM};
+    static const OptId view3d[] = {OPT_VIEW3D, OPT_VIEW3D_TILT, OPT_VIEW3D_TURN, OPT_VIEW3D_ZOOM, OPT_VIEW3D_RELIEF, OPT_VIEW3D_FOG};
     switch (page) {
         case 0:
             draw_play_page(&e);
@@ -773,7 +773,7 @@ static void draw_base(Ui *ui, const uint32_t *picture, float *scale) {
             draw_options_page(&e, graphics, 12, "GRAPHICS");
             break;
         case 4:
-            draw_options_page(&e, view3d, 4, "3D VIEW");
+            draw_options_page(&e, view3d, 6, "3D VIEW");
             break;
         default:
             draw_controls_page(&e);

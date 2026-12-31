@@ -79,8 +79,13 @@ the game: the replays and the 2D pictures are the same with it. Everything it sh
 - **Layers.** `ppu_render` writes apart the background and one plane of sprites per entity; `DrawSprites` says which entity each sprite slot belongs to. The sprites
   stand upright in the scene, at the height of the ground under their entity.
 - **Streets** (top view). `data/view3d_1.txt` to `view3d_5.txt` say, for each 32x32 cell of the level's map, what its sixteen 8x8 squares are: ground, water, hole, roof,
-  facade, tree, low wall, block or cliff (a wall that drops: the dam). `python tools/view3d_editor/run.py` edits them. A level without a table gets a relief taken from the
+  facade, tree, low wall, block or cliff (a wall that drops; no table uses it: the wall of the dam looks better flat, as drawn). `python tools/view3d_editor/run.py` edits them. A level without a table gets a relief taken from the
   collision map. The tables are read again each time the 3D view is switched on.
+- **Relief of the characters** (`view3d_relief`, 0 to 100, 100 by default, 0 = flat cut-outs). The sprites are voxels: the front face is the sprite as it is, and along
+  the edge of the silhouette each pixel goes back into a side of its own colour (of the colour just inside, for the black outline), darker towards the back (in the streets, seen from above, one dark shade: a gradient looked like a blur).
+- **Around the screen.** The atmosphere is computed on the 256x240 screen only: what is around it takes the light that the screen has along its nearest edge.
+- **Fog** (`view3d_fog`, 0 to 100, 100 by default). The enemies appear at the edges of the screen: a light mist thickens
+  from a few pixels inside the screen to just outside it, over the background, the characters (but the turtle of the player) and the front effects, and hides what is left of the join.
 - **Indoor scenes** (side view). The collision map says what each square becomes: walls, belts and sewer water come out to the front; ladders, posts, the rope, spikes
   and seaweed are cut out of the background and stood in the plane of the characters.
 - **Beyond the screen.** `src/surround.c` decodes the level's map around the picture (blocks, cells, tiles, palettes), shaded to black away from the screen. Where that
@@ -106,7 +111,8 @@ half the size of the window, which stretches it (softer, without the phosphor do
 Without the fallback: 57 to 58 images per second, 54.6 in the worst 10 s. `TMNT_FRAMELOG` notes each change.
 
 The pictures can be written by the replay tool
-(`TMNT_VIEW3D=1`, with `TMNT_VIEW3D_FX`, `TMNT_VIEW3D_CRT`, `TMNT_VIEW3D_TIME`, `TMNT_VIEW3D_CAM=tilt,turn,zoom`, `TMNT_VIEW3D_FOLD`, `TMNT_HITBOX`).
+(`TMNT_VIEW3D=1`, with `TMNT_VIEW3D_FX`, `TMNT_VIEW3D_CRT`, `TMNT_VIEW3D_TIME`, `TMNT_VIEW3D_CAM=tilt,turn,zoom`, `TMNT_VIEW3D_RELIEF=0..100`, `TMNT_VIEW3D_FOLD`,
+`TMNT_HITBOX`).
 
 ## Tests
 

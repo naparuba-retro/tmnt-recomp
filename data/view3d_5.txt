@@ -3,8 +3,8 @@
 # . ground   W water   H hole   R roof   F facade   T tree or hedge   L low wall or fence   B block   C cliff
 version 1
 # height of a building: this percentage of the height of its facade on the picture, at most `max` pixels
-scale 50
-max 24
+scale 100
+max 48
 cell 00 .... .... .... ....
 cell 3A WWWW WWWW WWWW WWWW
 cell 40 ..WW ..WW ..WW ..WW

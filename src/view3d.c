@@ -62,6 +62,7 @@ typedef struct {
 enum {
     MODE_OPAQUE,
     MODE_SPRITE,
+    MODE_SIDE,   /* a side of a voxel: the colour of one texel (tex), darker as u goes from 0 (the front) to 1 (the back) */
     MODE_CUTOUT, /* a part of the background brought forward: its own colour is not drawn */
     MODE_SHADOW,
     MODE_TOP,  /* a sprite over everything: no test of the depth */
@@ -285,8 +286,9 @@ typedef struct {
     float inv;
 } Triangle;
 
-#define QUEUE 8192 /* more than a picture needs: the threads are woken once per pass, not each time the queue is full */
-#define LANES 64   /* line y belongs to the lane y % LANES: the threads share the lanes, so each has lines all over the picture */
+#define SIDE_FADE 0.6f /* how much darker the back of a voxel is than its front */
+#define QUEUE 8192     /* more than a picture needs: the threads are woken once per pass, not each time the queue is full */
+#define LANES 64       /* line y belongs to the lane y % LANES: the threads share the lanes, so each has lines all over the picture */
 static Triangle queue[QUEUE];
 static int queued;
 
@@ -329,6 +331,13 @@ static void fill_line(const Triangle *t, int y) {
             continue;
         }
         float u = (wa * a->uz + wb * b->uz + wc * c->uz) / iz, v = (wa * a->vz + wb * b->vz + wc * c->vz) / iz;
+        if (mode == MODE_SIDE) {
+            if (R.block[at] <= t->hidden_from) {
+                R.depth[at] = iz;
+                R.out[at] = shaded(*tex, shade - (int)(u * (float)shade * SIDE_FADE));
+            }
+            continue;
+        }
         if (mode == MODE_SHADOW) { /* a dark ellipse, u and v from -1 to 1 */
             if (u * u + v * v <= 1.0f) {
                 R.out[at] = shaded(R.out[at], shade);
@@ -912,6 +921,146 @@ static struct {
 } B;
 
 /* The lines [first, last) of the wide textures, from -WIDE_Y: the screen itself, and around it the map with its shade. */
+/* The fog. The console shows 256x240 pixels of its level, the view more than that: towards the edges of the console's screen everything goes into a fog. The
+ * enemies come out of it instead of appearing at once, and the join between the screen (with its atmosphere) and the scenery around it is hidden. */
+#define FOG_SIDE 28                 /* pixels inside the sides of the screen where the fog begins */
+#define FOG_ROOM_HEIGHT 12          /* inside its top and bottom in a room, which is not high */
+#define FOG_STREET_HEIGHT 24        /* and in the streets */
+#define FOG_BEYOND 8                /* pixels outside the screen where it is at its thickest */
+#define FOG_MOST 140                /* what it hides there, in 256ths, at the setting 100 */
+#define FOG_ROOM_COLOUR 0x2C3550u   /* a dim mist indoors */
+#define FOG_STREET_COLOUR 0x66728Cu /* and a paler one under the open sky */
+static struct {
+    uint16_t x[WIDE_W], y[WIDE_H]; /* what the fog hides, in 256ths, by column and by line of the wide picture */
+    uint8_t wisp[32][32];          /* the lighter and darker patches that drift in it, one value every 16 pixels */
+    int on, drift_x, drift_y;
+    uint32_t colour;
+} Fog;
+static int fog_percent = 100;
+
+void view3d_set_fog(int percent) {
+    fog_percent = percent;
+}
+
+/* `inside`: pixels from the nearest edge of the screen (negative outside); the fog begins `from` pixels inside. */
+static uint16_t fog_ramp(int inside, int from) {
+    float t = clamped((float)(from - inside) / (float)(from + FOG_BEYOND), 0.0f, 1.0f);
+    return (uint16_t)((float)(FOG_MOST * fog_percent) / 100.0f * fold * t * t * (3.0f - 2.0f * t));
+}
+
+static void fog_prepare(const Game *g, int rows) {
+    int height = g->ram[SideViewFlag] ? FOG_ROOM_HEIGHT : FOG_STREET_HEIGHT;
+    for (int i = 0; i < WIDE_W; i++) {
+        int x = i - WIDE_X;
+        Fog.x[i] = fog_ramp(x < 255 - x ? x : 255 - x, FOG_SIDE);
+    }
+    for (int j = 0; j < WIDE_H; j++) {
+        int y = j - WIDE_Y;
+        Fog.y[j] = fog_ramp(y < rows - 1 - y ? y : rows - 1 - y, height);
+    }
+    for (int j = 0; j < 32; j++) {
+        for (int i = 0; i < 32; i++) {
+            uint32_t n = (uint32_t)(i + 1) * 374761393u + (uint32_t)(j + 1) * 668265263u;
+            n = (n ^ (n >> 13)) * 1274126177u;
+            Fog.wisp[j][i] = (uint8_t)(n >> 24);
+        }
+    }
+    Fog.on = V.wide && fog_percent > 0 && fold > 0.0f; /* a screen that is not of the map (arenas of bosses) has nothing around it to hide */
+    Fog.drift_x = V.cam[0] + (int)(g->frame / 4);
+    Fog.drift_y = V.cam[1] * 2;
+    Fog.colour = g->ram[SideViewFlag] ? FOG_ROOM_COLOUR : FOG_STREET_COLOUR;
+}
+
+static int fog_at(int x, int y) {
+    int a = Fog.x[x + WIDE_X], b = Fog.y[y + WIDE_Y];
+    return a + b - a * b / 256;
+}
+
+/* The colour c of the pixel (x, y) of the screen, or of around it, seen through the fog. */
+static uint32_t fogged(uint32_t c, int x, int y) {
+    int a = Fog.on ? fog_at(x, y) : 0;
+    if (a == 0) {
+        return c;
+    }
+    int u = x + Fog.drift_x, v = y * 2 + Fog.drift_y, i = (u >> 4) & 31, j = (v >> 4) & 31, fu = u & 15, fv = v & 15;
+    int top = Fog.wisp[j][i] * (16 - fu) + Fog.wisp[j][(i + 1) & 31] * fu;
+    int low = Fog.wisp[(j + 1) & 31][i] * (16 - fu) + Fog.wisp[(j + 1) & 31][(i + 1) & 31] * fu;
+    int light = 160 + (top * (16 - fv) + low * fv) / 256 * 3 / 4; /* in 256ths */
+    uint32_t out = 0;
+    for (int bit = 0; bit < 24; bit += 8) {
+        int f = (int)((Fog.colour >> bit) & 255) * light / 256;
+        out |= (uint32_t)(((int)((c >> bit) & 255) * (256 - a) + f * a) / 256) << bit;
+    }
+    return out;
+}
+
+/* The characters go into the fog too, but the turtle of the player (entity 0). */
+static void fog_sprite_lines(int first, int last) {
+    for (int y = first; y < last; y++) {
+        for (int e = 1; e < 16; e++) {
+            for (int p = y * 256, x = 0; x < 256; x++, p++) {
+                if (T.sprite[e][p] != NOTHING) {
+                    T.sprite[e][p] = fogged(T.sprite[e][p], x, y);
+                }
+            }
+        }
+    }
+}
+
+/* The atmosphere is computed on the screen only: what is around it takes the light that the screen has along its edge, or the join shows. Gains in 256ths,
+ * one for each line of the left and right edges and for each column of the top and bottom ones. */
+#define EDGE_SAMPLE 12 /* pixels inside the edge that give its light */
+#define EDGE_SMOOTH 8  /* and how far along the edge it is averaged */
+static struct {
+    uint16_t side[2][240], end[2][256];
+} Light;
+
+static int brightness(uint32_t c) {
+    return (int)(((c >> 16) & 255) * 2 + ((c >> 8) & 255) * 5 + (c & 255));
+}
+
+/* One edge: `count` places along it, `step` pixels apart from each other, the samples going inwards by `in`. */
+static void edge_light(uint16_t *gain, int count, int first, int last, int start, int step, int in, const uint8_t *bg, const uint32_t *shown,
+                       const uint32_t *tint) {
+    int lit[256] = {0}, plain[256] = {0};
+    for (int i = first; i < last; i++) {
+        for (int k = 0, p = start + i * step; k < EDGE_SAMPLE; k++, p += in) {
+            if (!T.covered[p]) {
+                lit[i] += brightness(shown[p]);
+                plain[i] += brightness(tint[bg[p] & 63]);
+            }
+        }
+    }
+    for (int i = 0; i < count; i++) {
+        int at = i < first ? first : i >= last ? last - 1 : i;
+        long a = 0, b = 0;
+        for (int j = at - EDGE_SMOOTH; j <= at + EDGE_SMOOTH; j++) {
+            if (j >= first && j < last) {
+                a += lit[j];
+                b += plain[j];
+            }
+        }
+        long g = b > 4000 ? a * 256 / b : 256; /* too dark to tell */
+        gain[i] = (uint16_t)(g < 64 ? 64 : g > 448 ? 448 : g);
+    }
+}
+
+/* The colour c of around the screen, at (x, y), in the light of the nearest edge. */
+static uint32_t lit_like_the_edge(uint32_t c, int x, int y, int left, int right, int top, int bottom) {
+    int cx = x < left ? left : x >= right ? right - 1 : x, cy = y < top ? top : y >= bottom ? bottom - 1 : y;
+    int beside = x < left ? left - x : x >= right ? x - right + 1 : 0, beyond = y < top ? top - y : y >= bottom ? y - bottom + 1 : 0;
+    if (beside + beyond == 0) {
+        return c;
+    }
+    int gain = (Light.side[x >= right][cy] * beside + Light.end[y >= bottom][cx] * beyond) / (beside + beyond);
+    uint32_t out = 0;
+    for (int bit = 0; bit < 24; bit += 8) {
+        int v = (int)((c >> bit) & 255) * gain / 256;
+        out |= (uint32_t)(v > 255 ? 255 : v) << bit;
+    }
+    return out;
+}
+
 static void background_lines(int first, int last) {
     const uint8_t *bg = B.bg, *around = B.around;
     const uint32_t *shown = B.shown, *tint = B.tint;
@@ -923,14 +1072,14 @@ static void background_lines(int first, int last) {
             if (x >= left && x < right && y >= top && y < bottom) {
                 int p = y * 256 + x;
                 T.map[at] = bg[p];
-                T.bg[at] = !T.covered[p] ? shown[p] : uncovered_like(bg, shown, x, y);
+                T.bg[at] = fogged(!T.covered[p] ? shown[p] : uncovered_like(bg, shown, x, y), x, y);
                 continue;
             }
             int dx = x < 0 ? -x : x >= 256 ? x - 255 : 0, d = dx > dy ? dx : dy;
             int shade = d <= FADE_FROM ? 256 : d >= FADE_FROM + FADE_SPAN ? 0 : 256 - (d - FADE_FROM) * 256 / FADE_SPAN;
             uint8_t c = V.wide ? around[at] : SURROUND_OUTSIDE;
             T.map[at] = c;
-            T.bg[at] = c == SURROUND_OUTSIDE ? 0 : shaded(tint[c & 63], shade);
+            T.bg[at] = c == SURROUND_OUTSIDE ? 0 : shaded(fogged(lit_like_the_edge(tint[c & 63], x, y, left, right, top, bottom), x, y), shade);
         }
     }
 }
@@ -982,6 +1131,11 @@ static void build_background(Game *g, const uint8_t *bg, const uint32_t *shown, 
     B.right = right;
     B.top = top;
     B.bottom = bottom;
+    edge_light(Light.side[0], 240, top, bottom, left, 256, 1, bg, shown, tint);
+    edge_light(Light.side[1], 240, top, bottom, right - 1, 256, -1, bg, shown, tint);
+    edge_light(Light.end[0], 256, left, right, top * 256, 1, 256, bg, shown, tint);
+    edge_light(Light.end[1], 256, left, right, (bottom - 1) * 256, 1, -256, bg, shown, tint);
+    fog_prepare(g, rows);
     parallel_rows(background_lines, 240 + 2 * WIDE_Y);
 }
 
@@ -1107,6 +1261,93 @@ static void clear_lines(int first, int last) {
     memset(R.block + at, 0, n * sizeof *R.block);
 }
 
+/* The relief of the characters: voxels. The sprite is stretched back, away from the viewer: its pixels stay on the front face, and along the edge of the
+ * silhouette each one goes back into a side of its own colour, darker according to the way the side faces. */
+#define VOXEL_DEPTH 8.0f /* the depth at the setting 100, in pixels of the game */
+static float voxel_depth = VOXEL_DEPTH;
+
+void view3d_set_relief(int percent) {
+    voxel_depth = VOXEL_DEPTH * (float)percent / 100.0f;
+}
+
+/* The colour of the pixel (x, y) of the sprites of the entity e, NOTHING outside their rectangle. */
+static uint32_t sprite_pixel(int e, const int rect[4], int x, int y) {
+    return x < rect[0] || x >= rect[2] || y < rect[1] || y >= rect[3] ? NOTHING : T.sprite[e][y * 256 + x];
+}
+
+/* The side of a pixel of the black outline would be a black slab: it takes the colour just inside the outline, when there is one. Moves (x, y) to the pixel
+ * that gives the colour and returns it. */
+static uint32_t side_pixel(int e, const int rect[4], int *x, int *y, int dx, int dy) {
+    uint32_t c = sprite_pixel(e, rect, *x, *y);
+    for (int k = 1; (c & 0xE0E0E0) == 0 && k <= 2; k++) {
+        uint32_t inside = sprite_pixel(e, rect, *x - dx * k, *y - dy * k);
+        if (inside == NOTHING) {
+            break;
+        }
+        if (inside & 0xE0E0E0) {
+            *x -= dx * k;
+            *y -= dy * k;
+            return inside;
+        }
+    }
+    return c;
+}
+
+/* The quad of the sprites of the entity e, and the sides of its voxels behind it. */
+static void sprite_quad(const Vertex v[4], int e, const int rect[4]) {
+    static const struct {
+        int dx, dy, shade; /* the neighbour that the side looks at */
+    } side[4] = {{-1, 0, 120}, {1, 0, 120}, {0, -1, 105}, {0, 1, 85}};
+    quad(v, T.sprite[e], rect, 256, MODE_SPRITE);
+    /* from above, in the streets, the whole depth shows over the character: half of it is enough */
+    float deep = R.room ? voxel_depth : voxel_depth * 0.5f;
+    if (deep <= 0.0f) {
+        return;
+    }
+    /* a pixel of the sprite in the world: one step to the right, one step down */
+    float wide = (float)(rect[2] - rect[0]), tall = (float)(rect[3] - rect[1]);
+    float right[3] = {(v[1].x - v[0].x) / wide, (v[1].y - v[0].y) / wide, (v[1].z - v[0].z) / wide};
+    float down[3] = {(v[3].x - v[0].x) / tall, (v[3].y - v[0].y) / tall, (v[3].z - v[0].z) / tall};
+    for (int s = 0; s < 4; s++) {
+        int across = side[s].dx != 0; /* a left or right side: it goes down the column */
+        int lines = across ? rect[2] - rect[0] : rect[3] - rect[1], length = across ? rect[3] - rect[1] : rect[2] - rect[0];
+        for (int line = 0; line < lines; line++) {
+            int from = 0, sample_x = 0, sample_y = 0;
+            uint32_t run = NOTHING; /* the colour of the pixels in a row that share this side: they make one face */
+            for (int i = 0; i <= length; i++) {
+                int x = rect[0] + (across ? line : i), y = rect[1] + (across ? i : line);
+                uint32_t c = NOTHING;
+                if (i < length && sprite_pixel(e, rect, x, y) != NOTHING && sprite_pixel(e, rect, x + side[s].dx, y + side[s].dy) == NOTHING) {
+                    c = side_pixel(e, rect, &x, &y, side[s].dx, side[s].dy); /* (elsewhere the side is hidden: the sprite goes on there) */
+                }
+                if (c == run) {
+                    continue;
+                }
+                if (run != NOTHING) {
+                    float edge = (float)(line + (side[s].dx > 0 || side[s].dy > 0)); /* the side of the pixels where the face is */
+                    float u[2] = {across ? edge : (float)from, across ? edge : (float)i};
+                    float w[2] = {across ? (float)from : edge, across ? (float)i : edge};
+                    Vertex f[4];
+                    for (int k = 0; k < 4; k++) { /* along the edge of the front, then back */
+                        int end = k == 1 || k == 2, back = k >= 2;
+                        f[k].x = v[0].x + right[0] * u[end] + down[0] * w[end];
+                        f[k].y = v[0].y + right[1] * u[end] + down[1] * w[end] - (back ? deep : 0.0f);
+                        f[k].z = v[0].z + right[2] * u[end] + down[2] * w[end];
+                        /* indoors darker towards the back; from above that looked like a blur: one dark shade */
+                        f[k].u = !R.room ? 0.6f : back ? 1.0f : 0.0f;
+                        f[k].v = 0.0f;
+                    }
+                    quad(f, &T.sprite[e][sample_y * 256 + sample_x], rect, side[s].shade, MODE_SIDE);
+                }
+                run = c;
+                from = i;
+                sample_x = x;
+                sample_y = y;
+            }
+        }
+    }
+}
+
 /* Sprites: all those of an entity stand on their lowest line. In the streets they face the camera, on the ground where the game has the entity. In a room
  * they are cut-outs half way between the back wall and the front of the platforms. The game never hides a sprite behind the scenery (where it does, the
  * pixels are not in the plane), so the relief does not either: the shadows lie on it, then the depths are cleared and the sprites only hide one another. */
@@ -1147,7 +1388,7 @@ static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int 
             } else if (room) {
                 Vertex cut[4] = {
                     {x0, at, low + tall, x0, (float)rect[1]}, {x1, at, low + tall, x1, (float)rect[1]}, {x1, at, low, x1, foot}, {x0, at, low, x0, foot}};
-                quad(cut, T.sprite[e], rect, 256, MODE_SPRITE);
+                sprite_quad(cut, e, rect);
             } else {
                 Vertex q[4]; /* up and across in the plane of the screen: the sprite keeps its proportions */
                 for (int i = 0; i < 4; i++) {
@@ -1158,7 +1399,7 @@ static void draw_entities(const Relief *r, const uint8_t *planes, int rows, int 
                     q[i].u = i == 1 || i == 2 ? x1 : x0;
                     q[i].v = i < 2 ? (float)rect[1] : foot;
                 }
-                quad(q, T.sprite[e], rect, 256, MODE_SPRITE);
+                sprite_quad(q, e, rect);
             }
         }
     }
@@ -1255,6 +1496,16 @@ static int probe_front(Game *g, ViewFront front, int rows) {
         if (gain > 0.2f) {
             long d = lroundf((float)((int)(F.ramp[p] & 255) - (int)(F.black[p] & 255)) / gain) - (32 + (p / 256) % 64);
             F.shift[p] = d >= -3 && d <= 3 ? (int8_t)d : 0;
+        }
+        int a = Fog.on ? fog_at(p % 256, p / 256) : 0; /* what stands in the fog shows as little as what is behind it */
+        uint32_t black = 0, grey = 0;
+        for (int bit = 0; a && bit < 24; bit += 8) {
+            black |= (uint32_t)((int)((F.black[p] >> bit) & 255) * (256 - a) / 256) << bit;
+            grey |= (uint32_t)(((int)((F.grey[p] >> bit) & 255) * (256 - a) + (int)((GREY >> bit) & 255) * a) / 256) << bit;
+        }
+        if (a) {
+            F.black[p] = black;
+            F.grey[p] = grey;
         }
     }
     return any;
@@ -1357,6 +1608,9 @@ int view3d_render(Game *g, const uint32_t *palette, const uint32_t *shown, const
     R.room = M(SideViewFlag) != 0;
     build_textures(picture, planes, shown, rows);
     build_background(g, bg, shown, rows);
+    if (Fog.on) {
+        parallel_rows(fog_sprite_lines, rows);
+    }
     int table = !R.room && view3d_table_scale(M(AreaNumber)) > 0;
     if (!table) {
         build_relief(g, bg, rows, &relief);

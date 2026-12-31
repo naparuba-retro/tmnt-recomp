@@ -15,7 +15,7 @@
  *   pad.txt     "number mask" : controller reads of Mesen ($C4DE) ; replaces script.txt and reproduces lost frames exactly
  *   seedrg.txt  "number value" : $45 seen by the game logic at each call of RunGameMode
  *   rewind.txt  "frame snapshot" : F9 rewinds of a played game (see win_main.c)
- * Environment : WAVOUT=<file.wav> (audio of the replay, one frame of sound per NMI, 44100 Hz mono), SNDCOUNT=<file> ("logical frame updates so far"), PIXPIPE=1 (pictures on stdout, PIXFROM / PIXTO : frame window), TRACE_UNBUF, REWINDMAP, SEEDOUT=<file> (writes the seeds of the port), RAMBIN=1 (one ram.bin file), NTDUMP=1 (name tables). */
+ * Environment : WAVOUT=<file.wav> (audio of the replay, one frame of sound per NMI, 44100 Hz mono), SNDCOUNT=<file> ("logical frame updates so far"), PIXPIPE=1 (pictures on stdout, PIXFROM / PIXTO : frame window; with TMNT_VIEW3D_PIPE=1, the 3D view, 960x540), TRACE_UNBUF, REWINDMAP, SEEDOUT=<file> (writes the seeds of the port), RAMBIN=1 (one ram.bin file), NTDUMP=1 (name tables). */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -33,6 +33,9 @@
 #include "view3d_table.h"
 #include "lighting_game.h"
 #include "cascades.h"
+#include "vines.h"
+#include "smoke.h"
+#include "comic.h"
 #include "player/scroll.h"
 #include "fixes.h"
 #include "enemy.h"
@@ -340,19 +343,68 @@ static FILE *create_output(const char *dir, const char *name_fmt, unsigned frame
 
 /* tests only: the 3D view of the picture, 768x720, raw 0xRRGGBB words, into <dir>/v<frame>.raw. */
 static void front_effects(Game *g, uint32_t *picture) {
+    vines_draw(g, picture);
     cascades_draw(g, picture);
 }
 
-static void write_view3d(Game *g, const char *dir, const uint8_t *picture) {
+/* videos only: the tables of shapes of the streets, TMNT_VIEW3D_DATA, "data" by default */
+static void load_view3d_tables(void) {
     static int loaded;
-    if (!loaded) { /* the tables of shapes of the streets: TMNT_VIEW3D_DATA, "data" by default */
+    if (!loaded) {
         loaded = 1;
         view3d_tables_load(getenv("TMNT_VIEW3D_DATA") ? getenv("TMNT_VIEW3D_DATA") : "data");
     }
+}
+
+/* videos only (PIXPIPE=1 with TMNT_VIEW3D_PIPE=1): the picture of the game as it shows it in 3D, atmosphere and large view on, 960x540 words 0x00RRGGBB on
+ * stdout. The view unfolds again after each flat picture, as in the game. */
+static void pipe_view3d(Game *g, uint8_t *picture) {
+    static uint32_t shown[256 * 240], words[256 * 240], out[960 * 540];
+    static int fold_step;
+    static int ready;
+    if (!ready) { /* the comic-book words use the font of the menu */
+        ready = 1;
+        comic_init("data");
+    }
+    load_view3d_tables();
+    if (getenv("TMNT_VIEW3D_FOG")) {
+        view3d_set_fog(atoi(getenv("TMNT_VIEW3D_FOG")));
+    }
+    opt_set(OPT_ATMOSPHERE, 1);
+    large_view_set_enabled(1);
+    vines_update(g); /* as the game does after each logic frame: without them there is no seaweed and no smoke */
+    smoke_update(g);
+    large_view_prepare(g);
+    ppu_render(g, picture);
+    for (int i = 0; i < 256 * 240; i++) {
+        shown[i] = NES_PALETTE[picture[i] & 63];
+    }
+    smoke_draw(g, shown);
+    lighting_game_apply(g, shown, 0);
+    memcpy(words, shown, sizeof words);
+    comic_draw(g, words);
+    if (fold_step < 24) {
+        fold_step++;
+    }
+    view3d_set_fold((float)fold_step / 24.0f);
+    if (view3d_render(g, NES_PALETTE, shown, words, front_effects, out, 960, 540)) {
+        fold_step = 0;
+    }
+    fwrite(out, sizeof out, 1, stdout);
+}
+
+static void write_view3d(Game *g, const char *dir, const uint8_t *picture) {
+    load_view3d_tables();
     if (getenv("TMNT_VIEW3D_CAM")) { /* the camera of the menu: "tilt,turn,zoom" */
         int tilt = 50, turn = 50, zoom = 50;
         sscanf(getenv("TMNT_VIEW3D_CAM"), "%d,%d,%d", &tilt, &turn, &zoom);
         view3d_set_camera(tilt, turn, zoom);
+    }
+    if (getenv("TMNT_VIEW3D_RELIEF")) { /* the relief of the characters, 0 to 100 */
+        view3d_set_relief(atoi(getenv("TMNT_VIEW3D_RELIEF")));
+    }
+    if (getenv("TMNT_VIEW3D_FOG")) { /* the fog around the console's screen, 0 to 100 */
+        view3d_set_fog(atoi(getenv("TMNT_VIEW3D_FOG")));
     }
     if (getenv("TMNT_VIEW3D_FOLD")) { /* a step of the passage between 2D and 3D, 0 to 100 */
         view3d_set_fold((float)atoi(getenv("TMNT_VIEW3D_FOLD")) / 100.0f);
@@ -456,9 +508,10 @@ static void dump_outputs(Replay *r) {
     if (r->pixpipe && g->frame >= r->pix_first &&
         g->frame <= r->pix_last) { /* PIXPIPE=1 : records on stdout (4 bytes of frame number + 61440 palette indices) */
         uint32_t frame = g->frame;
-        ppu_render(g, r->picture);
-        fwrite(&frame, 4, 1, stdout);
-        if (getenv("TMNT_PIXRGB")) { /* videos only: RGB bytes, with the hit boxes of the H key drawn (needs TMNT_HITBOX=1) */
+        if (getenv("TMNT_VIEW3D_PIPE")) {
+            pipe_view3d(g, r->picture);
+        } else if (ppu_render(g, r->picture), fwrite(&frame, 4, 1, stdout),
+                   getenv("TMNT_PIXRGB")) { /* videos only: RGB bytes, with the hit boxes of the H key drawn (needs TMNT_HITBOX=1) */
             static const uint32_t pal[64] = {
                 0x666666, 0x002A88, 0x1412A7, 0x3B00A4, 0x5C007E, 0x6E0040, 0x6C0600, 0x561D00, 0x333500, 0x0B4800, 0x005200, 0x004F08, 0x00404D,
                 0x000000, 0x000000, 0x000000, 0xADADAD, 0x155FD9, 0x4240FF, 0x7527FE, 0xA01ACC, 0xB71E7B, 0xB53120, 0x994E00, 0x6B6D00, 0x388700,

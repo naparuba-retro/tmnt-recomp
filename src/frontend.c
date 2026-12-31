@@ -880,6 +880,8 @@ static void apply_display_options(void) {
         }
     }
     view3d_set_camera(opt_get(OPT_VIEW3D_TILT), opt_get(OPT_VIEW3D_TURN), opt_get(OPT_VIEW3D_ZOOM));
+    view3d_set_relief(opt_get(OPT_VIEW3D_RELIEF));
+    view3d_set_fog(opt_get(OPT_VIEW3D_FOG));
     if (fullscreen != opt_get(OPT_FULLSCREEN)) {
         fullscreen = opt_get(OPT_FULLSCREEN);
         platform_set_fullscreen(fullscreen);

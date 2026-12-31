@@ -23,6 +23,11 @@ void view3d_drag(int dx, int dy);
 /* The camera of the menu: each from 0 to 100, 50 = the normal view. A change of tilt or turn forgets what the mouse has done. */
 void view3d_set_camera(int tilt, int turn, int zoom);
 
+/* How deep the characters are, 0 to 100: their pixels stretch back like voxels. 0 = flat cut-outs, 100 = the deepest (the default). */
+void view3d_set_relief(int percent);
+/* How thick the fog is around the screen of the console, 0 to 100 (0: none). */
+void view3d_set_fog(int percent);
+
 /* How far the view has unfolded, for the passage between 2D and 3D: 0 = seen straight on and without depth, like the 2D picture, 1 = the 3D view (the
  * default). */
 void view3d_set_fold(float fold);

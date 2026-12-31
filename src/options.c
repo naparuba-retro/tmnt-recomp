@@ -59,6 +59,9 @@ static const OptInfo info[OPT_COUNT] = {
                          100, 1, 1},
     [OPT_VIEW3D_ZOOM] = {"view3d_zoom", "view3d", "Zoom", "How near the 3D camera is. 50 shows the whole picture; nearer, it follows the turtle.", 50, 0, 100,
                          1, 1},
+    [OPT_VIEW3D_FOG] = {"view3d_fog", "view3d", "Fog", "The fog around what the console shows: the enemies come out of it. 0 is none.", 100, 0, 100, 1, 1},
+    [OPT_VIEW3D_RELIEF] = {"view3d_relief", "view3d", "Character relief", "How deep the characters are: their pixels stretch back like voxels. 0 is flat.", 100,
+                           0, 100, 1, 1},
 #define KEYOPT(row, name, label)                                                                                                                               \
     [OPT_KEY_FIRST + (row) * 2] = {"key_" name "_1", "keys", label " key 1", "The first key of this pad button (0: default, -1: none).", 0, -1, 4096, 1, 1},   \
                              [OPT_KEY_FIRST + (row) * 2 + 1] = {                                                                                               \
