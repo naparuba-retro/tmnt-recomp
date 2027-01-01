@@ -1,0 +1,69 @@
+# 3D view (key V): the shapes of the streets of level 1. Written by tools/view3d_editor, read by the game.
+# cell <id> <row 0> <row 1> <row 2> <row 3>: one letter for each 8x8 square of a 32x32 cell of the map.
+# . ground   W water   H hole   R roof   F facade   T tree or hedge   L low wall or fence   B block   C cliff
+version 1
+# height of a building: this percentage of the height of its facade on the picture, at most `max` pixels
+scale 100
+max 48
+cell 00 .... .... .... ....
+cell 01 .... .... .... ....
+cell 02 .... .... .... ....
+cell 03 .... .... .... ....
+cell 04 .... .... .... ....
+cell 05 RRRR RRRR FFFF FFFF
+cell 07 WWWW WWWW .... ....
+cell 08 .... .... .... ....
+cell 09 FFFF FFFF FFFF FFFF
+cell 0A FFFF FFFF FFFF FFFF
+cell 0B WWWW WWWW WWWW WWWW
+cell 0C .... .... .... ....
+cell 0E .... .... .... ....
+cell 10 RR.. RRRR RRRR RRRR
+cell 11 RRRR RRRR RRRR RRRR
+cell 12 RRRR RRRR RRRR RRRR
+cell 13 RR.. RR.. RR.. RR..
+cell 14 RRRR RRRR RRFF RRFF
+cell 15 RRRR RRRR RRRR RRRR
+cell 16 RRRR RRRR RRRR RRRR
+cell 17 RR.. RR.. RR.. RR..
+cell 18 RR.. RR.. RR.. RR..
+cell 19 FFFF FFFF FFFF FFFF
+cell 1A FFFF FFFF FFFF FFFF
+cell 1B FF.. FF.. FF.. FF..
+cell 1C FF.. FF.. FF.. FF..
+cell 1D .... .... .... ....
+cell 1E .... .... .... ....
+cell 1F .... .... .... ....
+cell 20 RR.. RR.. RR.. RR..
+cell 21 RRWW RRWW RR.. RR..
+cell 22 RRWW RRWW RR.. RR..
+cell 23 WW.. WW.. .... ....
+cell 24 WWWW WWWW WW.. WW..
+cell 25 WWWW WWWW .... ....
+cell 26 WWWW WWWW ..WW ..WW
+cell 27 .... .... WW.. WW..
+cell 28 WW.. WW.. WW.. WW..
+cell 29 WWWW WWWW WWWW WWWW
+cell 2A ..WW ..WW ..WW ..WW
+cell 2B ..WW ..WW .... ....
+cell 2C WW.. WW.. WWWW WWWW
+cell 2D .... .... WWWW WWWW
+cell 2E ..WW ..WW WWWW WWWW
+cell 2F .... .... ..WW ..WW
+cell 30 FFFF FFFF WWWW WWWW
+cell 31 FFFF FFFF WWWW WWWW
+cell 32 FF.. FF.. WWWW WWWW
+cell 33 WWWW WWWW WWWW WWWW
+cell 34 RRRR RRRR FFFF FFFF
+cell 35 RRRR RRRR FFFF FFFF
+cell 36 RRRR RRRR FFFF FFFF
+cell 37 RR.. RR.. FF.. FF..
+cell 38 RRRR RRRR RRFF RRFF
+cell 39 RRRR RRRR RRRR RRRR
+cell 3A RRRR RRRR RRRR RRRR
+cell 74 RRWW RRWW FFWW FFWW
+cell 76 RRRR RRRR RRRR RRRR
+cell 78 ..WW ..WW ..WW ..WW
+cell 7A WWFF WWFF WWFF WWFF
+cell 7D WWRR WWRR WWRR WWRR
+cell 7E WW.. WW.. WW.. WW..

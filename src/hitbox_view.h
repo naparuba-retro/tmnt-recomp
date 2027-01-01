@@ -25,6 +25,21 @@ void hitbox_entity_rect(Game *g, int x, uint8_t rect[4]);
 /* Draws the boxes on the 256x240 picture (0xRRGGBB). The picture of frame N shows the sprites built from the state after logic frame N-2. */
 void hitbox_draw(Game *g, uint32_t *screen);
 
+/* For the 3D view, which draws the boxes in its scene: the scenery alone on the picture, and the boxes and probes of that picture, in its pixels. */
+void hitbox_draw_scenery(Game *g, uint32_t *screen);
+
+typedef struct {
+    uint8_t l, r, t, b;
+    uint8_t active, touching;
+    uint32_t colour;
+} HitboxShown;
+
+#define HITBOX_ENTITIES 16
+#define HITBOX_PROBES 19
+#define HITBOX_PROBE_COLOUR 0x00FFFF
+void hitbox_shown(Game *g, HitboxShown boxes[HITBOX_ENTITIES]); /* box i belongs to the entity i */
+int hitbox_probes(Game *g, uint8_t points[HITBOX_PROBES][2]);
+
 unsigned hitbox_checked(void);    /* boxes read from the game so far */
 unsigned hitbox_mismatches(void); /* boxes read from the game that differ from the formula of this file (should stay 0) */
 

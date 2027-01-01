@@ -42,7 +42,7 @@ It is not an emulator: the game logic is real C, only the NES hardware (picture,
 | Start | Enter | Start |
 | Select (change weapon, leave the van) | Tab or right Shift | Y |
 | Menu | Esc | View / Back |
-| Other keys | P pause, M mute, F11 fullscreen, F5 restart, F9 rewind | Left trigger: rewind |
+| Other keys | P pause, M mute, V 3D view, F11 fullscreen, F5 restart, F9 rewind | Left trigger: rewind |
 
 You can change the keyboard keys in the menu (CONTROLS page).
 
@@ -56,6 +56,7 @@ Press **Esc** to open it (it also opens when the game starts). It works with the
 | **SOUND** | Volume and mute. |
 | **GRAPHICS** | Large view, no flicker, hitbox view, fullscreen, integer scaling, show FPS, and the CRT filter (scanlines, phosphor mask, curved screen). |
 | **CONTROLS** | Change the keyboard keys, see the game pad buttons. |
+| **3D VIEW** | Switch the 3D view on, place its camera (tilt, turn, zoom) and set the relief of the characters and the fog. |
 
 <p>
 <img src="images/menu_graphics.png" alt="The GRAPHICS page" width="49%">
@@ -101,6 +102,16 @@ These are **suggestions of the author**, not corrections: they change the diffic
 
 Each fix and each balance option is explained, with its evidence, in [FIXES.md](FIXES.md). The water current and the hitbox fixes rely on the work of Upsilandre in
 [Tous les secrets de Teenage Mutant Ninja Turtles](https://upsilandre.over-blog.com/2022/06/tous-les-secrets-de-teenage-mutant-ninja-turtles.html).
+
+## 3D view
+
+Press **V** (or tick *3D view* on the 3D VIEW page of the menu) to see the game in relief: the buildings of the streets stand up, the platforms and walls of the
+indoor scenes come out of the background, and the scenery goes on around the screen of the console, into a fog that the enemies come out of (*Fog*, 0: none). Drag with the mouse to turn the
+camera. The picture unfolds from the 2D one, and folds back when you press V again.
+
+It is a way of looking at the same game: nothing of the game changes, and the characters keep their original pixels, stretched back like voxels as deep as
+*Character relief* sets (0: flat). The hit boxes (H), the atmosphere, the large view
+and the CRT filter work in it too. Titles, cutscenes, messages and the pause screen stay flat. It is drawn by the processor, and is heavier than the 2D view.
 
 ## Command line (optional)
 

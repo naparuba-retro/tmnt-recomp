@@ -40,7 +40,7 @@ jobs:
           mkdir -p package/$NAME
           cp build/tmnt README.md LICENSE recomplauncher.json package/$NAME/
           mkdir -p package/$NAME/data
-          cp data/spawn_mask.txt package/$NAME/data/
+          cp data/spawn_mask.txt data/view3d_*.txt package/$NAME/data/
           cp -r data/fonts data/ui package/$NAME/data/
           chmod a+x package/$NAME/tmnt
           mkdir package/$NAME/rom
@@ -72,7 +72,7 @@ jobs:
           New-Item -ItemType Directory -Path "package/$name" | Out-Null
           Copy-Item build/tmnt.exe, README.md, LICENSE, recomplauncher.json "package/$name/"
           New-Item -ItemType Directory -Path "package/$name/data" | Out-Null
-          Copy-Item data/spawn_mask.txt "package/$name/data/"
+          Copy-Item data/spawn_mask.txt, data/view3d_*.txt "package/$name/data/"
           Copy-Item -Recurse data/fonts, data/ui "package/$name/data/"
           New-Item -ItemType Directory -Path "package/$name/rom" | Out-Null
           Set-Content -Path "package/$name/rom/PUT_YOUR_ROM_HERE.txt" -Value "Put your Teenage Mutant Ninja Turtles ROM (.nes file, European or American version) in this folder."

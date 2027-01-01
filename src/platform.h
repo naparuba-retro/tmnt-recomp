@@ -33,6 +33,7 @@ typedef struct {
     int balance;    /* R */
     int flicker;    /* F */
     int large;      /* L */
+    int view3d;     /* V */
     int fullscreen; /* F11 */
     int restart;    /* F5 */
     int rewind;     /* F9 */

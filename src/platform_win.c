@@ -231,6 +231,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 pending.flicker = 1;
             } else if (w == 'L') {
                 pending.large = 1;
+            } else if (w == 'V') {
+                pending.view3d = 1;
             } else if (w == VK_F11) {
                 pending.fullscreen = 1;
             } else if (w == VK_F5) {

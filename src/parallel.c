@@ -9,6 +9,7 @@
 #endif
 
 #define MAX_WORKERS 8 /* threads that share the rows (the calling one included) */
+#define SLICES 4      /* per thread: one that gets the cheap rows (the black parts of a picture) takes more of them */
 
 #ifdef _WIN32
 typedef CRITICAL_SECTION Lock;
@@ -33,19 +34,25 @@ static struct {
     Cond start, finish;
     RowFn fn;
     int rows, n, done;
+    int next, slices; /* the next slice to take, under the lock */
     unsigned generation;
     int ready, workers;
 } pool;
 
-typedef struct {
-    int id;
-} Worker;
-
-static void run_slice(int id) {
-    pool.fn(pool.rows * id / pool.n, pool.rows * (id + 1) / pool.n);
+/* Takes slices until none is left. */
+static void run_slices(void) {
+    for (;;) {
+        LOCK(&pool.lock);
+        int k = pool.next < pool.slices ? pool.next++ : -1;
+        UNLOCK(&pool.lock);
+        if (k < 0) {
+            return;
+        }
+        pool.fn(pool.rows * k / pool.slices, pool.rows * (k + 1) / pool.slices);
+    }
 }
 
-static void worker_loop(Worker *w) {
+static void worker_loop(void) {
     unsigned seen = 0;
     for (;;) {
         LOCK(&pool.lock);
@@ -54,7 +61,7 @@ static void worker_loop(Worker *w) {
         }
         seen = pool.generation;
         UNLOCK(&pool.lock);
-        run_slice(w->id);
+        run_slices();
         LOCK(&pool.lock);
         if (++pool.done == pool.n - 1) {
             WAKE_ONE(&pool.finish);
@@ -65,12 +72,14 @@ static void worker_loop(Worker *w) {
 
 #ifdef _WIN32
 static DWORD WINAPI worker_main(LPVOID arg) {
-    worker_loop((Worker *)arg);
+    (void)arg;
+    worker_loop();
     return 0;
 }
 #else
 static void *worker_main(void *arg) {
-    worker_loop((Worker *)arg);
+    (void)arg;
+    worker_loop();
     return NULL;
 }
 #endif
@@ -89,7 +98,6 @@ static int cpu_count(void) {
 
 /* Starts the threads the first time; returns how many threads share a job (1 = none could be made: everything runs on the calling one). */
 static int pool_start(void) {
-    static Worker workers[MAX_WORKERS];
     if (pool.ready) {
         return pool.n;
     }
@@ -111,23 +119,22 @@ static int pool_start(void) {
     pool.n = want; /* the workers read it when they run their first job */
     int made = 0;
     for (int i = 1; i < want; i++) {
-        workers[i].id = i;
 #ifdef _WIN32
-        HANDLE h = CreateThread(NULL, 0, worker_main, &workers[i], 0, NULL);
+        HANDLE h = CreateThread(NULL, 0, worker_main, NULL, 0, NULL);
         if (!h) {
             break;
         }
         CloseHandle(h);
 #else
         pthread_t t;
-        if (pthread_create(&t, NULL, worker_main, &workers[i]) != 0) {
+        if (pthread_create(&t, NULL, worker_main, NULL) != 0) {
             break;
         }
         pthread_detach(t);
 #endif
         made++;
     }
-    if (made != want - 1) { /* the slices are numbered up to `want`: with fewer threads some would never run, so use none */
+    if (made != want - 1) { /* a job waits for `want` - 1 threads: with fewer it would never end, so use none */
         pool.n = 1;
     }
     return pool.n;
@@ -142,10 +149,12 @@ void parallel_rows(RowFn fn, int rows) {
     pool.fn = fn;
     pool.rows = rows;
     pool.done = 0;
+    pool.next = 0;
+    pool.slices = rows < pool.n * SLICES ? rows : pool.n * SLICES;
     pool.generation++;
     WAKE_ALL(&pool.start);
     UNLOCK(&pool.lock);
-    run_slice(0);
+    run_slices();
     LOCK(&pool.lock);
     while (pool.done < pool.n - 1) {
         WAIT(&pool.finish, &pool.lock);

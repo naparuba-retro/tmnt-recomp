@@ -16,4 +16,8 @@ typedef struct {
 /* Draws `src` (256x240, 0xRRGGBB) into `out` (w * h, 0xRRGGBB). */
 void crt_render(uint32_t *out, int w, int h, const uint32_t *src, const CrtParams *p);
 
+/* The same look over a picture of any size (the 3D view): `src` (sw x sh) keeps its own detail, the scanlines stay those of the 240 lines of the game, and `out`
+ * (w x h) is covered entirely. `integer` and `plain` are ignored. */
+void crt_overlay(uint32_t *out, int w, int h, const uint32_t *src, int sw, int sh, const CrtParams *p);
+
 #endif

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Éditeur de la vue 3D</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header>
+  <nav id="levels"></nav>
+  <label>Zoom <select id="zoom"><option value="1">×1</option><option value="2" selected>×2</option><option value="3">×3</option></select></label>
+  <label><input type="checkbox" id="showShapes" checked> formes</label>
+  <label><input type="checkbox" id="showWalls"> collisions</label>
+  <label>Hauteur <input type="number" id="scale" min="10" max="200" step="5"> % de la façade</label>
+  <label>au plus <input type="number" id="max" min="4" max="64" step="2"> px</label>
+  <button id="save">Enregistrer (Ctrl+S)</button>
+  <span id="status"></span>
+</header>
+<main>
+  <div id="mapBox"><canvas id="map"></canvas></div>
+  <aside>
+    <h2 id="cellName">Cliquez sur la carte</h2>
+    <canvas id="cell" width="320" height="320"></canvas>
+    <div id="shapes"></div>
+    <p class="help">Choisissez une forme (bouton ou touche), puis peignez les carrés de 8×8. Maj + clic : toute la case. Clic droit : reprend la forme du
+      carré. La case change partout où elle revient dans la carte (en surbrillance).</p>
+    <button id="undo">Annuler (Ctrl+Z)</button>
+    <h3>Cases du niveau</h3>
+    <div id="cellList"></div>
+  </aside>
+</main>
+<script src="/web/app.js"></script>
+</body>
+</html>
